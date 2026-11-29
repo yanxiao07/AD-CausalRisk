@@ -26,7 +26,7 @@
         z-index: 9999;
         display: grid;
         place-items: center;
-        background: #ffffff;
+        background: radial-gradient(ellipse at center, #e7f4fb 0%, #f4fbfd 42%, #ffffff 78%);
         transition: opacity 300ms ease;
         pointer-events: none;
       }
@@ -49,7 +49,7 @@
         font-size: 16px;
         font-weight: 600;
         letter-spacing: 0.2px;
-        color: #384440;
+        color: #11344b;
         text-align: center;
       }
       .boot-dots i {
@@ -90,7 +90,10 @@
       var TURN = Math.PI * 2
       var PERIOD = 2240
       var DIGITS = '10100100101000100010000010100100101001001000100000'
-      var TEAL = '#426b63'
+      // These fallbacks match tokens.css and are needed before app CSS loads.
+      var BRAND = '#0a73ad'
+      var SOFT_FILL = '#e7f4fb'
+      var RING = '#c6dce8'
       var OUTLINE = new Path2D('M 459 466 C 477 447 421 397 400 354 C 439 376 480 382 504 366 C 532 346 549 315 540 280 C 563 267 571 248 565 220 C 562 186 546 162 523 160 C 521 128 491 91 448 90 C 433 67 406 48 367 41 C 326 31 306 40 286 62 C 255 32 205 45 191 88 C 148 72 110 85 91 117 C 79 136 82 157 87 171 C 53 185 36 212 37 252 C 38 296 62 329 124 321 C 133 345 168 356 212 351 C 229 368 259 380 289 369 C 333 381 365 433 406 449')
       var FOLDS = new Path2D('M 282 76 Q 284 66 286 62 M 448 90 C 455 132 418 143 365 118 M 523 160 C 485 158 454 179 457 206 M 540 280 Q 525 290 509 290 M 289 369 Q 317 357 328 327 M 212 351 Q 198 338 198 318 M 124 321 L 123 310 M 87 171 Q 117 163 143 182 M 109 240 C 151 258 172 208 205 233 Q 217 244 231 237 M 193 134 C 209 169 256 166 276 203 Q 291 236 280 275 M 303 156 Q 272 182 278 210 M 381 177 C 316 182 321 261 400 267')
       var FIXED = [[143, 182], [231, 237], [365, 118], [400, 267]]
@@ -114,7 +117,7 @@
 
       function draw(phase) {
         ctx.clearRect(0, 0, SIZE, SIZE)
-        ctx.strokeStyle = '#d3ddd6'
+        ctx.strokeStyle = RING
         ctx.lineWidth = 1.4
         ctx.beginPath()
         ctx.arc(CENTER, CENTER, 161.5, 0, TURN)
@@ -123,7 +126,7 @@
         ctx.font = '600 21px "IBM Plex Mono", Consolas, "Courier New", monospace'
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
-        ctx.fillStyle = TEAL
+        ctx.fillStyle = BRAND
         var head = (phase * 2 + 0.134) % 1
 
         for (var i = 0; i < angles.length; i++) {
@@ -143,13 +146,13 @@
         ctx.lineJoin = 'round'
         ctx.lineCap = 'round'
         ctx.lineWidth = 10.2
-        ctx.fillStyle = '#eaf0e8'
+        ctx.fillStyle = SOFT_FILL
         ctx.fill(OUTLINE)
-        ctx.strokeStyle = TEAL
+        ctx.strokeStyle = BRAND
         ctx.stroke(OUTLINE)
         ctx.stroke(FOLDS)
 
-        ctx.fillStyle = TEAL
+        ctx.fillStyle = BRAND
         FIXED.forEach(function (n) { dot(n[0], n[1]) })
         for (var j = 0; j < SIGNALS.length; j++) {
           var signal = SIGNALS[j]
@@ -172,7 +175,11 @@
 
       var phase = 0.12
       fit()
-      if (window.ResizeObserver) new ResizeObserver(fit).observe(canvas)
+      var observer = window.ResizeObserver && new ResizeObserver(function () {
+        if (canvas.isConnected) fit()
+        else observer.disconnect()
+      })
+      if (observer) observer.observe(canvas)
       if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         phase = 0.55
         draw(phase)
@@ -180,6 +187,10 @@
       }
       var t0 = performance.now()
       requestAnimationFrame(function tick(now) {
+        if (!canvas.isConnected) {
+          if (observer) observer.disconnect()
+          return
+        }
         phase = ((now - t0) % PERIOD) / PERIOD
         draw(phase)
         requestAnimationFrame(tick)

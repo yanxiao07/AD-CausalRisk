@@ -67,6 +67,8 @@ class ResearchTableAssessmentTest {
     private static final AtomicInteger SNAPSHOT_REQUESTS = new AtomicInteger();
     private static final AtomicReference<String> SNAPSHOT_REPLY_MODE = new AtomicReference<>("MATCH");
     private static final AtomicReference<Exchange> EXCHANGE = new AtomicReference<>();
+    private static final AtomicInteger GRAPH_REQUESTS = new AtomicInteger();
+    private static final AtomicReference<JsonNode> GRAPH_RECEIPT = new AtomicReference<>();
     private static final ExecutorService HOST_THREADS = Executors.newVirtualThreadPerTaskExecutor();
     private static final HttpServer SERVER = startServer();
 
@@ -106,6 +108,25 @@ class ResearchTableAssessmentTest {
         jdbc.update("DELETE FROM patient_research_publication");
         jdbc.update("DELETE FROM research_table_task");
         jdbc.update("DELETE FROM research_table_snapshot");
+    }
+
+    @Test
+    void timepointGraphRejectsUnauthorizedSnapshotsBeforeHostAndRejectsWrongReceipt() throws Exception {
+        long frozen = snapshot(fixture("request-seven"), fixture("response-seven"), "researcher");
+        long subjectId = jdbc.queryForObject("SELECT subject_id FROM research_table_snapshot WHERE id=?", Long.class, frozen);
+        String route = PATH + "/snapshots/" + frozen + "/timepoint-graph";
+        int before = GRAPH_REQUESTS.get();
+        mvc.perform(get(route).param("subjectId", Long.toString(subjectId))
+                .with(authentication(actor("patient", "PATIENT")))).andExpect(status().isForbidden());
+        mvc.perform(get(route).param("subjectId", Long.toString(subjectId + 1))
+                .with(authentication(actor("researcher", "RESEARCHER")))).andExpect(status().isForbidden());
+        assertThat(GRAPH_REQUESTS.get()).isEqualTo(before);
+        GRAPH_RECEIPT.set(json.createObjectNode().put("status", "COMPUTED_CONSTRUCTED"));
+        mvc.perform(get(route).param("subjectId", Long.toString(subjectId))
+                .with(authentication(actor("researcher", "RESEARCHER")))).andExpect(status().isServiceUnavailable());
+        assertThat(GRAPH_REQUESTS.get()).isEqualTo(before + 1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM research_table_task WHERE snapshot_id=?", Long.class, frozen))
+                .isZero();
     }
 
     @Test
@@ -1684,6 +1705,16 @@ class ResearchTableAssessmentTest {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.setExecutor(HOST_THREADS);
+            server.createContext("/api/research-graph/v1/timepoint", http -> {
+                try (http) {
+                    GRAPH_REQUESTS.incrementAndGet();
+                    http.getRequestBody().readAllBytes();
+                    byte[] response = new ObjectMapper().writeValueAsBytes(GRAPH_RECEIPT.get());
+                    http.getResponseHeaders().set("Content-Type", "application/json");
+                    http.sendResponseHeaders(200, response.length);
+                    http.getResponseBody().write(response);
+                }
+            });
             server.createContext("/api/research-table/v1/snapshots", http -> {
                 try (http) {
                     SNAPSHOT_REQUESTS.incrementAndGet();

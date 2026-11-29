@@ -7,16 +7,17 @@
     />
 
     <div class="causal-graph__legend">
-      <span v-if="!attribution" class="legend__item"><i class="dot dot--prior" />先验证据（PRIOR）</span>
+      <span v-if="timepoint" class="legend__item"><i class="dot dot--prior" />候选或有效路由</span>
+      <span v-else-if="!attribution" class="legend__item"><i class="dot dot--prior" />先验证据（PRIOR）</span>
       <template v-if="attribution">
         <span class="legend__item"><i class="dot dot--increase" />提高模型估计</span>
         <span class="legend__item"><i class="dot dot--model" />降低模型估计</span>
         <span class="legend__item"><i class="dot dot--neutral" />零贡献</span>
       </template>
-      <span v-else class="legend__item"><i class="dot dot--model" />模型证据（MODEL）</span>
-      <span v-if="!attribution" class="legend__item"><i class="dot dot--missing" />缺失数据</span>
+      <span v-else-if="!timepoint" class="legend__item"><i class="dot dot--model" />模型证据（MODEL）</span>
+      <span v-if="!attribution" class="legend__item"><i class="dot dot--missing" />{{ timepoint ? '当前不可用' : '缺失数据' }}</span>
     </div>
-    <p v-if="!attribution" class="causal-graph__note">
+    <p v-if="!attribution && !timepoint" class="causal-graph__note">
       连线表示<strong>条件性关联</strong>（direction = CONDITIONAL），不是病因证明；
       箭头方向用于解释模型输入，不代表临床因果结论。滚轮缩放、拖动查看，悬停连线看类型，
       <strong>双击复位</strong>。
@@ -39,6 +40,7 @@ const props = defineProps({
    */
   graph: { type: Object, default: null },
   attribution: { type: Boolean, default: false },
+  timepoint: { type: Boolean, default: false },
   height: { type: Number, default: 380 }
 })
 
@@ -132,7 +134,7 @@ function buildOption(graph) {
   })
 
   return {
-    animation: !attribution,
+    animation: !attribution && !props.timepoint,
     backgroundColor: 'transparent',
     tooltip: {
       ...(attribution ? { renderMode: 'richText' } : {}),
@@ -150,10 +152,12 @@ function buildOption(graph) {
         }
         if (params.dataType === 'edge') {
           const note = params.data.note || '无备注'
-          return `<b>${params.data.source} → ${params.data.target}</b><br/>${note}<br/><span style="color:#637f91">条件性关联 · 非病因证明</span>`
+          const semantics = props.timepoint ? '预设预测路由' : '条件性关联 · 非病因证明'
+          return `<b>${nodeNames.get(params.data.source)} → ${nodeNames.get(params.data.target)}</b><br/>${note}<br/><span style="color:#637f91">${semantics}</span>`
         }
         const node = params.data.value || {}
-        const status = node.status === 'MISSING' ? '缺失' : '已观测'
+        const status = props.timepoint ? (node.status === 'MISSING' ? '时点不可用' : '时点可用')
+          : node.status === 'MISSING' ? '缺失' : '已观测'
         const level = node.evidenceLevel === 'MODEL' ? '模型证据' : '先验证据'
         return `<b>${node.label || node.id}</b><br/>状态：${status} · ${level}${
           node.observedAt ? `<br/>观测日期：${node.observedAt}` : ''

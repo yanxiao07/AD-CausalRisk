@@ -43,13 +43,13 @@
         class="dropzone"
         accept=".csv,text/csv"
         :show-file-list="false"
-        :disabled="uploading"
+        :disabled="uploading || committing"
         :http-request="customUpload"
       >
         <div class="dropzone__inner">
           <el-icon class="dropzone__icon"><UploadFilled /></el-icon>
           <p class="dropzone__title">
-            {{ uploading ? '正在预检…' : '把 CSV 拖到这里，或点击选择文件' }}
+            {{ uploading ? '正在预检…' : committing ? '正在写入本次文件…' : '把 CSV 拖到这里，或点击选择文件' }}
           </p>
           <p class="dropzone__hint">
             上传后先看预检结果，修正错误行或确认写入通过的行。
@@ -57,7 +57,7 @@
         </div>
       </el-upload>
 
-      <p v-if="uploadError" class="upload-error">{{ uploadError }}</p>
+      <p v-if="uploadError" class="upload-error" role="alert">{{ uploadError }}</p>
     </DataCard>
 
     <DataCard title="预检结果" subtitle="确认入库前可以反复检查错误明细">
@@ -123,6 +123,7 @@
           <el-table-column prop="field" label="字段" width="140" />
           <el-table-column prop="message" label="错误说明" min-width="240" />
         </el-table>
+        <p v-if="commitError" class="upload-error" role="alert">{{ commitError }}</p>
       </div>
 
       <template v-if="job" #footer>
@@ -131,9 +132,11 @@
           </div>
           <div v-else class="commit">
             <span class="commit__hint">
-              {{ canCommit ? '入库会写入通过预检的行，操作不可撤销。' : '当前状态不可入库。' }}
+              {{ commitUnconfirmed ? '请先核对入库状态。' : canCommit ? '入库会写入通过预检的行，操作不可撤销。' : '当前状态不可入库。' }}
             </span>
+            <el-button v-if="commitUnconfirmed" :loading="committing" @click="checkCommitStatus">核对入库状态</el-button>
             <el-button
+              v-else
               type="primary"
               size="large"
               :loading="committing"
@@ -339,10 +342,13 @@ function downloadTemplate(template) {
 const uploading = ref(false)
 const committing = ref(false)
 const uploadError = ref('')
+const commitError = ref('')
+const commitUnconfirmed = ref(false)
 const job = ref(null)
 
 /** 只有 PREVIEW_READY 能入库（后端 commit 会校验状态，重复提交返回 400）。 */
-const canCommit = computed(() => job.value?.status === 'PREVIEW_READY')
+const canCommit = computed(() => job.value?.status === 'PREVIEW_READY' && !uploading.value
+  && !committing.value && !commitUnconfirmed.value)
 
 // ---- 历史导入记录 ----
 const historyItems = ref([])
@@ -428,9 +434,11 @@ onMounted(() => loadHistory(1))
 
 async function customUpload(options) {
   const file = options?.file
-  if (!file) return
+  if (!file || uploading.value || committing.value) return
 
   uploadError.value = ''
+  commitError.value = ''
+  commitUnconfirmed.value = false
   if (!/\.csv$/i.test(file.name)) {
     uploadError.value = '只支持 .csv 文件。'
     ElMessage.warning(uploadError.value)
@@ -467,13 +475,42 @@ async function customUpload(options) {
 
 async function commit() {
   if (!job.value || !canCommit.value) return
+  const jobId = job.value.jobId
+  commitError.value = ''
   committing.value = true
   try {
-    job.value = await commitImportJob(job.value.jobId)
+    job.value = await commitImportJob(jobId)
     ElMessage.success(`入库成功：${job.value.validRows} 行已写入`)
     loadHistory(historyPage.value)
+  } catch (problem) {
+    try {
+      const saved = await getImportJob(jobId)
+      if (saved) job.value = saved
+      if (job.value?.status === 'COMMITTED') {
+        ElMessage.success('已确认本次文件入库')
+        loadHistory(historyPage.value)
+        return
+      }
+      commitError.value = problem?.message || '本次文件未确认入库，请核对预检结果。'
+    } catch {
+      commitUnconfirmed.value = true
+      commitError.value = '暂时无法确认入库结果。请先在历史记录核对本次任务，再决定是否重试。'
+    }
+  } finally {
+    committing.value = false
+  }
+}
+
+async function checkCommitStatus() {
+  if (!job.value || committing.value) return
+  committing.value = true
+  try {
+    job.value = await getImportJob(job.value.jobId)
+    commitUnconfirmed.value = false
+    commitError.value = ''
+    loadHistory(historyPage.value)
   } catch {
-    // 400（例如已入库）会由 request.js 提示
+    commitError.value = '暂时无法读取入库状态，请稍后再核对。'
   } finally {
     committing.value = false
   }

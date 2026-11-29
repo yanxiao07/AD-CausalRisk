@@ -72,7 +72,7 @@ onBeforeUnmount(() => {
   z-index: 2900;
   display: grid;
   place-items: center;
-  background: rgba(247, 252, 252, 0.9);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
   pointer-events: none;

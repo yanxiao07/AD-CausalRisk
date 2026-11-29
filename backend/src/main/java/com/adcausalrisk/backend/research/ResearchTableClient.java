@@ -258,11 +258,21 @@ public final class ResearchTableClient {
         if (current == null || (requiredEndpoint != null && !requiredEndpoint.equals(current.assessmentEndpoint()))) {
             throw new BusinessException(ErrorCode.RESEARCH_UNAVAILABLE);
         }
+        return postResearch(current, ResearchTableProtocol.PATH, request);
+    }
+
+    Reply graphTimepoint(byte[] request) {
+        Runtime current = runtime();
+        if (current == null) throw new BusinessException(ErrorCode.RESEARCH_UNAVAILABLE);
+        return postResearch(current, "/api/research-graph/v1/timepoint", request);
+    }
+
+    private Reply postResearch(Runtime current, String path, byte[] request) {
         try {
             return current
                     .client()
                     .post()
-                    .uri(ResearchTableProtocol.PATH)
+                    .uri(path)
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON)
                     .contentLength(request.length)

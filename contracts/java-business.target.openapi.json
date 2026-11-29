@@ -9282,6 +9282,45 @@
         }
       }
     },
+    "/api/research/table-assessment-tasks/snapshots/{snapshotId}/timepoint-graph": {
+      "get": {
+        "operationId": "getResearchSnapshotTimepointGraph",
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "summary": "读取获授权冻结快照的时点图谱核验",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [
+          { "name": "snapshotId", "in": "path", "required": true, "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
+          { "name": "subjectId", "in": "query", "required": true, "schema": { "type": "integer", "format": "int64", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "冻结证据和候选边，状态为 EVIDENCE_ONLY，预测和解释为空",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ResearchTimepointGraphEnvelope" } } }
+          },
+          "403": { "description": "无快照授权或受试者错绑" },
+          "503": { "description": "快照未登记、宿主不可用或回执无效" }
+        }
+      }
+    },
+    "/api/research/table-assessment-tasks/timepoint-graph/examples/{example}": {
+      "get": {
+        "operationId": "getResearchTimepointGraphExample",
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
+        "summary": "运行或回读固定人工图谱示例",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [
+          { "name": "example", "in": "path", "required": true, "schema": { "enum": ["before-index", "unknown-availability"] } }
+        ],
+        "responses": {
+          "200": {
+            "description": "人工预测及解释或阻断的空结果",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ResearchTimepointGraphEnvelope" } } }
+          },
+          "403": { "description": "角色未获准" },
+          "503": { "description": "研究宿主不可用或回执无效" }
+        }
+      }
+    },
     "/api/research/table-assessment-tasks/snapshots": {
       "get": {
         "operationId": "listTrainedAssessmentSnapshots",
@@ -14599,6 +14638,76 @@
               },
               "data": {
                 "$ref": "#/components/schemas/ResearchTableTask"
+              }
+            }
+          }
+        ]
+      },
+      "ResearchTimepointGraphEnvelope": {
+        "allOf": [
+          { "$ref": "#/components/schemas/Envelope" },
+          {
+            "properties": {
+              "code": { "const": 0 },
+              "data": {
+                "type": "object",
+                "required": ["indexDate", "snapshotAvailabilityPolicy", "graphProtocolSha256", "nodes", "edges", "issues", "dataScope", "status", "cif", "explanation", "blockers"],
+                "properties": {
+                  "indexDate": { "type": "string", "format": "date" },
+                  "snapshotAvailabilityPolicy": { "enum": ["AS_OF_INDEX", "RETROSPECTIVE_SNAPSHOT"] },
+                  "graphProtocolSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                  "dataScope": { "enum": ["CONTROLLED_RESEARCH", "CONSTRUCTED_VALIDATION", "CONSTRUCTED_EXAMPLE"] },
+                  "status": { "enum": ["EVIDENCE_ONLY", "COMPUTED_CONSTRUCTED", "BLOCKED"] },
+                  "nodes": {
+                    "type": "array", "minItems": 10, "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "required": ["feature", "status", "measuredDate", "availableDate", "sourceRef", "evidenceRef", "qc", "completion", "dateBasis"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "feature": { "type": "string" },
+                        "status": { "type": "string" },
+                        "measuredDate": { "type": ["string", "null"], "format": "date" },
+                        "availableDate": { "type": ["string", "null"], "format": "date" },
+                        "sourceRef": { "type": ["string", "null"] },
+                        "evidenceRef": { "type": ["string", "null"] },
+                        "qc": { "type": ["string", "null"] },
+                        "completion": { "type": ["string", "null"] },
+                        "dateBasis": { "type": ["string", "null"] }
+                      }
+                    }
+                  },
+                  "edges": {
+                    "type": "array", "minItems": 11, "maxItems": 11,
+                    "items": {
+                      "type": "object", "required": ["source", "target", "status"], "additionalProperties": false,
+                      "properties": {
+                        "source": { "type": "string" },
+                        "target": { "type": "string" },
+                        "status": { "enum": ["CANDIDATE_ONLY", "EVIDENCE_UNAVAILABLE", "USED", "INACTIVE"] }
+                      }
+                    }
+                  },
+                  "issues": { "type": "array", "items": { "type": "object" } },
+                  "cif": {
+                    "type": ["array", "null"], "minItems": 3, "maxItems": 3,
+                    "description": "AD、其他病因痴呆、无事件",
+                    "items": { "type": "number", "minimum": 0, "maximum": 1 }
+                  },
+                  "explanation": { "type": ["object", "null"] },
+                  "blockers": { "type": "array", "items": { "type": "string" } },
+                  "binding": { "type": "object" },
+                  "example": { "enum": ["before-index", "unknown-availability"] },
+                  "snapshotSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+                },
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "if": { "properties": { "status": { "const": "COMPUTED_CONSTRUCTED" } } },
+                    "then": { "required": ["example", "snapshotSha256"], "properties": { "cif": { "type": "array" }, "explanation": { "type": "object" } } },
+                    "else": { "properties": { "cif": { "type": "null" }, "explanation": { "type": "null" } } }
+                  }
+                ]
               }
             }
           }

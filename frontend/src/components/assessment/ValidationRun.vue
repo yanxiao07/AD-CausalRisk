@@ -1,5 +1,5 @@
 <template>
-  <DataCard title="运行验证" subtitle="按研究项目和模型版本汇总所有获授权病例。">
+  <DataCard title="队列验证报告" subtitle="按项目和模型版本汇总已保存预测及随访结局，当前支持演练。">
     <p v-if="scopesLoading" role="status">正在读取可验证的项目和模型版本…</p>
     <el-alert v-else-if="scopeError" :title="scopeError" type="error" :closable="false" />
     <el-empty v-else-if="!options.length" description="授权队列暂无已生成概率的病例。完成预测后可选择对应版本。" />
@@ -10,7 +10,7 @@
             <el-option v-for="item in options" :key="item.key" :value="item.key" :label="item.label" />
           </el-select>
         </el-form-item>
-        <el-button type="primary" native-type="submit" :loading="running" :disabled="!selected">运行 24 个月验证</el-button>
+        <el-button type="primary" native-type="submit" :loading="running" :disabled="!selected">生成 24 个月演练报告</el-button>
       </el-form>
       <p v-if="loading" role="status">正在读取已保存报告…</p>
       <el-alert v-if="error" :title="error" type="error" :closable="false" />

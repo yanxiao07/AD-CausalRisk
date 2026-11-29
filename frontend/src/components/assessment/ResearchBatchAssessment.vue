@@ -2,8 +2,8 @@
   <section class="batch-assessment">
     <div class="ba-head">
       <div>
-        <h3 class="ba-title">批量研究评估</h3>
-        <p class="ba-subtitle">冻结快照 · 已训练的七变量逻辑回归 · 24 个月 · 研究验证数据</p>
+        <h3 class="ba-title">冻结快照</h3>
+        <p class="ba-subtitle">逐条查看时点图谱，或选中快照提交 24 个月表格评估。模型以各快照登记版本为准。</p>
       </div>
     </div>
 
@@ -61,19 +61,20 @@
           <el-table-column
             type="selection"
             width="48"
-            :selectable="row => row.compatible !== false"
+            :selectable="row => Boolean(row.taskId) || (row.compatible && row.hostSyncStatus === 'SYNCED')"
           />
           <el-table-column label="快照 ID" width="130">
             <template #default="{ row }">#{{ row.snapshotId }}</template>
           </el-table-column>
           <el-table-column label="已有任务" width="140">
             <template #default="{ row }">
-              <span v-if="row.taskId" class="ba-link">#{{ row.taskId }}</span>
+              <RouterLink v-if="row.taskId" :to="{ name: 'ResearchReportDetail', params: { taskId: row.taskId } }">#{{ row.taskId }}</RouterLink>
               <span v-else class="ba-muted">—</span>
             </template>
           </el-table-column>
-          <el-table-column label="模型身份" width="140">
+          <el-table-column label="模型 / 兼容性" min-width="180">
             <template #default="{ row }">
+              <div>{{ modelLabel(row.modelKey) }}</div>
               <el-tag
                 :type="row.compatible === false ? 'danger' : 'success'"
                 size="small"
@@ -120,6 +121,11 @@
               {{ row.taskId ? '已有研究任务，批量评估时直接回读结果。' : '尚未提交，批量评估时创建研究任务。' }}
             </template>
           </el-table-column>
+          <el-table-column label="图谱" width="110">
+            <template #default="{ row }">
+              <el-button link type="primary" @click.stop="$emit('open-graph', row.snapshotId)">时点图谱</el-button>
+            </template>
+          </el-table-column>
         </el-table>
         <el-empty v-else description="当前同步状态下没有快照。" :image-size="72" />
 
@@ -132,7 +138,7 @@
             :disabled="!selected.length || batchRunning"
             @click="openBatch"
           >
-            批量评估
+            {{ selected.length && selected.every(item => item.taskId) ? '读取所选结果' : '运行或读取所选评估' }}
           </el-button>
         </div>
       </template>
@@ -152,6 +158,7 @@
               show-icon
               :title="historyError"
             />
+            <p v-else-if="historyLoading" role="status">正在读取任务历史…</p>
             <el-table
               v-else
               :data="historyRows"
@@ -160,7 +167,9 @@
               empty-text="该受试者还没有研究任务。"
             >
               <el-table-column label="任务" width="100">
-                <template #default="{ row }">#{{ row.taskId }}</template>
+                <template #default="{ row }">
+                  <RouterLink :to="{ name: 'ResearchReportDetail', params: { taskId: row.taskId } }">#{{ row.taskId }}</RouterLink>
+                </template>
               </el-table-column>
               <el-table-column label="快照" width="100">
                 <template #default="{ row }">#{{ row.snapshotId }}</template>
@@ -192,7 +201,7 @@
       v-model="drawerOpen"
       title="批量评估进度"
       direction="rtl"
-      size="920px"
+      size="min(100%, 920px)"
       :close-on-press-escape="true"
     >
       <div class="ba-progress">
@@ -224,7 +233,7 @@
         </el-table-column>
         <el-table-column label="任务" width="110">
           <template #default="{ row }">
-            <span v-if="row.taskId">#{{ row.taskId }}</span>
+            <RouterLink v-if="row.taskId" :to="{ name: 'ResearchReportDetail', params: { taskId: row.taskId } }">#{{ row.taskId }}</RouterLink>
             <span v-else class="ba-muted">—</span>
           </template>
         </el-table-column>
@@ -260,6 +269,8 @@
 
       <div class="ba-drawer-foot">
         <span class="ba-muted">同一快照复用幂等键；已有任务直接回读，不会重复提交。</span>
+        <el-button v-if="batchRows.some(row => row.taskId && row.status === 'RUNNING')"
+          :loading="batchRunning" @click="refreshRunning">刷新运行状态</el-button>
         <el-button @click="drawerOpen = false">关闭</el-button>
       </div>
     </el-drawer>
@@ -271,6 +282,7 @@ import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { newIdempotencyKey } from '@/api/assessments.js'
+import { researchFeatureLabel, researchIssueLabel } from '@/utils/researchResults.js'
 import {
   getResearchTableTask,
   listResearchSnapshots,
@@ -283,11 +295,18 @@ import {
 
 const HOST_UNAVAILABLE = '当前未配置研究宿主，请联系管理员配置研究宿主。'
 const TERMINAL = new Set(['COMPLETED', 'BLOCKED', 'FAILED', 'OUTCOME_UNKNOWN', 'ERROR'])
-const KNOWN = new Set(['COMPLETED', 'BLOCKED', 'FAILED', 'OUTCOME_UNKNOWN'])
+const KNOWN = new Set(['RUNNING', 'COMPLETED', 'BLOCKED', 'FAILED', 'OUTCOME_UNKNOWN'])
+const modelLabel = key => {
+  const match = /^trained-(seven|multimodal_values)-(logistic|random_forest|xgboost)$/.exec(key ?? '')
+  if (!match) return key ? '已登记模型' : '未登记'
+  const family = { logistic: '逻辑回归', random_forest: '随机森林', xgboost: 'XGBoost' }
+  return `${match[1] === 'seven' ? '七变量' : '十变量'} ${family[match[2]]}`
+}
 
 const props = defineProps({
   subjectId: { type: [Number, String], default: null }
 })
+defineEmits(['open-graph'])
 
 const snapshots = ref([])
 const loading = ref(false)
@@ -346,7 +365,7 @@ const progressPercent = computed(() =>
     : 0
 )
 const progressStatus = computed(() => {
-  if (batchRunning.value) return ''
+  if (batchRunning.value || doneCount.value < batchRows.value.length) return ''
   if (failedCount.value > 0) return 'exception'
   return 'success'
 })
@@ -356,8 +375,7 @@ function isKnownStatus(value) {
 }
 
 function formatCif(value) {
-  const number = Number(value)
-  return Number.isFinite(number) ? `${(number * 100).toFixed(2)}%` : '—'
+  return Number.isFinite(value) ? `${(value * 100).toFixed(2)}%` : '—'
 }
 
 function syncLabel(status) {
@@ -538,8 +556,13 @@ async function loadSnapshots() {
 }
 
 function messageForTask(task) {
-  if (task.status === 'BLOCKED') return task.errorCode || '本次评估被阻断，未给出风险数值。'
-  if (task.status === 'FAILED') return task.errorCode || '任务已结束但没有可用结果。'
+  if (task.status === 'BLOCKED') {
+    const issue = task.result?.admission?.issues?.find(item => item.severity === 'BLOCK')
+    return issue ? `${researchFeatureLabel(issue.feature)} · ${researchIssueLabel(issue.code)}`
+      : '本次评估被阻断，请在报告中核对缺项。'
+  }
+  if (task.status === 'FAILED') return '任务已结束但没有可用结果，请查阅任务详情。'
+  if (task.status === 'RUNNING') return '任务仍在运行，可以刷新状态。'
   if (task.status === 'OUTCOME_UNKNOWN') return '请求可能已到达研究宿主，但未收到有效响应。'
   return ''
 }
@@ -563,7 +586,7 @@ async function processRow(row) {
     }
     if (!intentKeys.has(snapshotId)) intentKeys.set(snapshotId, newIdempotencyKey())
     const task = await submitResearchTableTask({
-      subjectId: props.subjectId,
+      subjectId: row.subjectId,
       snapshotId,
       idempotencyKey: intentKeys.get(snapshotId)
     })
@@ -593,14 +616,34 @@ async function executeRows(rows) {
   batchRunning.value = false
 }
 
+async function refreshRunning() {
+  if (batchRunning.value) return
+  const rows = batchRows.value.filter(row => row.taskId && row.status === 'RUNNING')
+  batchRunning.value = true
+  try {
+    await Promise.all(rows.map(async row => {
+      try {
+        applyTask(row, await getResearchTableTask(row.taskId))
+      } catch (problem) {
+        row.message = describeProblem(problem)
+      }
+    }))
+    await loadHistory()
+  } finally {
+    batchRunning.value = false
+  }
+}
+
 async function openBatch() {
-  if (!selected.value.length) return
-  const pending = selected.value.filter(item => item.hostSyncStatus !== 'SYNCED')
+  if (!selected.value.length || batchRunning.value) return
+  const subjectId = Number(props.subjectId)
+  const pending = selected.value.filter(item => !item.taskId && item.hostSyncStatus !== 'SYNCED')
   if (pending.length) {
     ElMessage.warning('所选快照尚未同步到研究宿主，请稍后刷新或重新登记。')
     return
   }
   batchRows.value = selected.value.map(item => ({
+    subjectId,
     snapshotId: item.snapshotId,
     existingTaskId: item.taskId || null,
     taskId: item.taskId || null,
@@ -610,13 +653,14 @@ async function openBatch() {
   }))
   drawerOpen.value = true
   await executeRows(batchRows.value)
-  await loadHistory()
-  await loadSnapshots()
+  if (Number(props.subjectId) === subjectId) await Promise.all([loadHistory(), loadSnapshots()])
 }
 
 watch(
   () => props.subjectId,
   () => {
+    drawerOpen.value = false
+    batchRows.value = []
     activeTab.value = 'snapshots'
     snapshots.value = []
     historyRows.value = []
@@ -634,10 +678,7 @@ watch(syncFilter, () => {
 })
 
 defineExpose({
-  reload: () => {
-    loadSnapshots()
-    loadHistory()
-  }
+  reload: () => Promise.all([loadSnapshots(), loadHistory()])
 })
 </script>
 
@@ -720,11 +761,6 @@ defineExpose({
   margin: 4px 0 0;
   font-size: 12px;
   color: var(--muted);
-}
-
-.ba-link {
-  color: var(--brand-600);
-  font-weight: 600;
 }
 
 .ba-muted {
