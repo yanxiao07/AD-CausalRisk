@@ -37,6 +37,8 @@ public class ResearchEvidenceService {
                             "因果识别结果及未完成边界",
                             "Causal_Identification_Results.md"),
                     new Report("admission", "真实模型宿主准入", "Research_Host_Evidence_Admission.md"),
+                    new Report("nacc-current-model-admission", "当前模型的 NACC 外部验证准入",
+                            "NACC_Current_Model_Admission.md"),
                     new Report("feature-monitor", "特征漂移计算与输入要求", "Feature_Drift_Monitoring.md"),
                     new Report("performance-monitor", "性能监测与未知结局界限", "Performance_Monitoring.md"),
                     new Report("lifecycle-monitor", "统一生命周期监测与隐私门槛", "Lifecycle_Monitoring.md"));

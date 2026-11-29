@@ -51,6 +51,14 @@ export function listResearchSnapshots(subjectId) {
   })
 }
 
+export const getTimepointGraph = (subjectId, snapshotId) =>
+  request.get(`/research/table-assessment-tasks/snapshots/${snapshotId}/timepoint-graph`, {
+    params: { subjectId }, silent: true
+  })
+
+export const getTimepointGraphExample = example =>
+  request.get(`/research/table-assessment-tasks/timepoint-graph/examples/${encodeURIComponent(example)}`, { silent: true })
+
 export function registerResearchSnapshot({ subjectId, indexDate, features, model }) {
   const body = {
     subjectId: Number(subjectId),

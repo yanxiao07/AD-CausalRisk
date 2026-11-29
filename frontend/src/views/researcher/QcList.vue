@@ -39,7 +39,7 @@
         />
         <el-button size="small" :icon="Search" @click="reload">查询</el-button>
         <div class="batch-bar">
-          <span v-if="selectedRows.length" class="batch-bar__count">已选 {{ selectedRows.length }} 条</span>
+          <span v-if="selectedRows.length" class="batch-bar__count">已选 {{ selectedSubjectIds.length }} 人</span>
           <el-button
             type="primary"
             size="small"
@@ -52,8 +52,7 @@
       </div>
 
       <p class="batch-hint">
-        批量生成只读取每条档案最新一次访视的 MMSE / CDR-SB，其余变量标记为
-        <code>NOT_COLLECTED</code>；BLOCKED 记录需先补录数据，不能直接生成。
+        在「通过」列表选择测试档案。快照读取最新访视的 MMSE、CDR-SB，其余字段保留缺失。
       </p>
 
       <el-skeleton v-if="loading" :rows="4" animated />
@@ -129,17 +128,16 @@
       </template>
     </DataCard>
 
-    <el-dialog v-model="batchOpen" title="批量生成测试快照" width="640px" :close-on-click-modal="!batchRunning">
+    <el-dialog v-model="batchOpen" title="批量生成测试快照" width="min(100%, 640px)" :close-on-click-modal="!batchRunning">
       <div v-if="!batchResult" class="batch-confirm">
         <p>
-          将从 {{ selectedRows.length }} 个受试者的最新访视生成快照。缺失变量会按
-          <code>NOT_COLLECTED</code> 记录，不会补 0 或均值。
+          将从 {{ selectedSubjectIds.length }} 位受试者的最新访视生成测试快照。未采集变量保留为空。
         </p>
         <el-checkbox v-model="batchEvaluate">
-          生成后立即提交研究模型评估
+          同时提交测试评估
         </el-checkbox>
         <p class="batch-confirm__hint">
-          提交后结果会写入研究任务历史，并可从研究档案的「模型验证结果」查看。
+          可以先核对冻结快照和图谱，再决定是否提交评估。
         </p>
       </div>
 
@@ -152,7 +150,13 @@
             <template #default="{ row }">#{{ row.subjectId }}</template>
           </el-table-column>
           <el-table-column label="快照" width="80">
-            <template #default="{ row }">{{ row.snapshotId ? `#${row.snapshotId}` : '—' }}</template>
+            <template #default="{ row }">
+              <RouterLink v-if="row.snapshotId"
+                :to="{ name: 'ResearchEvidence', query: { tab: 'table', subjectId: row.subjectId } }">
+                #{{ row.snapshotId }}
+              </RouterLink>
+              <span v-else>—</span>
+            </template>
           </el-table-column>
           <el-table-column label="同步" width="100">
             <template #default="{ row }">
@@ -164,9 +168,11 @@
           </el-table-column>
           <el-table-column label="任务" width="90">
             <template #default="{ row }">
-              <span v-if="row.taskId">#{{ row.taskId }}</span>
-              <StatusTag v-else-if="row.taskStatus" :type="row.taskStatus" />
-              <span v-else>—</span>
+              <RouterLink v-if="row.taskId" :to="{ name: 'ResearchReportDetail', params: { taskId: row.taskId } }">
+                #{{ row.taskId }}
+              </RouterLink>
+              <StatusTag v-if="row.taskStatus" :type="row.taskStatus" />
+              <span v-if="!row.taskId && !row.taskStatus">—</span>
             </template>
           </el-table-column>
           <el-table-column label="说明" min-width="180">
@@ -190,7 +196,7 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Checked, Refresh, Search, WarningFilled } from '@element-plus/icons-vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -210,6 +216,7 @@ const subjectFilter = ref('')
 const loading = ref(true)
 const error = ref('')
 const selectedRows = ref([])
+const selectedSubjectIds = computed(() => [...new Set(selectedRows.value.map(row => row.subjectId).filter(Boolean))])
 const batchOpen = ref(false)
 const batchRunning = ref(false)
 const batchEvaluate = ref(false)
@@ -245,7 +252,7 @@ function issuesOf(row) {
 }
 
 function canSelect(row) {
-  return row?.qualityStatus !== 'BLOCKED'
+  return row?.qualityStatus === 'PASS' && row.subjectCode?.startsWith('DEMO-') === true
 }
 
 function onSelectionChange(rows) {
@@ -257,6 +264,10 @@ function openBatch() {
     ElMessage.warning('请先选择需要生成快照的受试者')
     return
   }
+  if (selectedSubjectIds.value.length > 50) {
+    ElMessage.warning('每批最多选择 50 位受试者')
+    return
+  }
   batchResult.value = null
   batchEvaluate.value = false
   batchOpen.value = true
@@ -265,8 +276,7 @@ function openBatch() {
 async function runBatch() {
   batchRunning.value = true
   try {
-    const subjectIds = selectedRows.value.map((row) => row.subjectId).filter(Boolean)
-    const data = await batchResearchSnapshots({ subjectIds, evaluate: batchEvaluate.value })
+    const data = await batchResearchSnapshots({ subjectIds: selectedSubjectIds.value, evaluate: batchEvaluate.value })
     batchResult.value = data || { items: [], succeeded: 0, failed: 0 }
     if ((data?.failed ?? 0) === 0) {
       ElMessage.success('快照已生成')

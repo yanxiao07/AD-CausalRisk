@@ -2,6 +2,12 @@
 
 新评估由 Vue 调用 Java 的研究任务接口。Java 从已授权的冻结快照取输入，调用 Python 表格宿主并保存双原因 CIF 和解释。研究展示使用训练权重及人工样例。旧规则契约供历史回读与回归。其行为记录如下。[表格契约](Research_Table_Agent_Contract.md) · [启动与接口](../backend/README.md#本地研究任务联调)
 
+## 研究员时点图谱
+
+在「模型验证与更新 → 冻结快照与评估」选择受试者，使用冻结快照行上的「时点图谱」。Java 在读取前后复核角色、档案和快照权限，通过同一 Bearer 宿主调用 `POST /api/research-graph/v1/timepoint`。请求仅发送运行号、受试者与快照编号、请求/输入/上下文摘要。Python 读取宿主已有的对应快照和独立上下文，返回声明的节点来源、可用性、候选路由及核验缺项。现有受控快照的回执为 `EVIDENCE_ONLY`，预测和图解释为空。七变量快照在图谱中显示未登记的模态。
+
+两个固定人工样例请求仅含 `example`。`before-index` 调用原先验图数值参照和人工参数，返回实际有效边、双原因 CIF 和同次删边诊断。它与底层原生图之前的人工验收使用相同数值机制。`unknown-availability` 因缺失模式未获许可而阻断，预测与解释为空。快照回读为只读，每次绑定原冻结资料及独立上下文，停用授权或撤下快照后不再返回。人工样例可重复执行，无业务任务和数据库写入。需使用同时包含时点图谱接口的 Java 与 Python 版本。
+
 | Python情况 | HTTP | Java应做什么 |
 | --- | --- | --- |
 | 完整输入成功 | 200，status=COMPLETED | 保存任务和结果、四阶段轨迹、版本、SYNTHETIC_DEMO标记 |
@@ -43,7 +49,7 @@ python_service/deepagent_contract.py负责输入校验和四阶段编排，demo_
 
 联调时从同一提交取得服务源码、契约和示例，避免混用不同版本。
 
-Java 业务接口见 [OpenAPI](../contracts/java-business.target.openapi.json)，共 123 个操作，含责任医生交接、患者说明发布、七变量测试快照、研究授权和批次验证。患者结果由 Java 过滤，研究任务复核和患者说明发布分别记录。成功 Envelope 和 Python AgentResult 格式不同。
+Java 业务接口见 [OpenAPI](../contracts/java-business.target.openapi.json)，共 141 个操作，含责任医生交接、患者说明发布、七变量测试快照、研究授权和批次验证。患者结果由 Java 过滤，研究任务复核和患者说明发布分别记录。成功 Envelope 和 Python AgentResult 格式不同。
 
 动态研究宿主支持带 Bearer 身份的 `GET /api/research-table/v1/models`，返回启动时核验通过且已加载的模型规格、类型、清单和模型文件摘要。该路由不启动推理，不读取档案和快照。Java 管理员调用 `/api/system/research-models`，将宿主回应与仓库记录对应。早期宿主没有此路由时回报 `UNSUPPORTED`。
 

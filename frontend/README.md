@@ -2,6 +2,8 @@
 
 Vue 3、Vite 和 Element Plus 应用。浏览器通过同源 `/api` 调用 Java；Python 计算由 Java 调用。
 
+研究员从「模型验证与更新 → 冻结快照与评估」按授权范围查看时点图谱、测试快照与报告。登录页探索卡片和首屏加载配色沿用现行品牌色。 [研究员工作流](../docs/Researcher_Timepoint_Workflow.md)
+
 ## 本地运行
 
 使用 Node.js 22.12 或更新的 22.x，在 `frontend/` 执行：

@@ -56,6 +56,16 @@ public class ResearchTableAssessmentController {
     record SnapshotRegistration(long snapshotId, String hostSyncStatus) {}
     record DoctorIntake(long subjectId, String indexDate, JsonNode features) {}
 
+    @GetMapping("/snapshots/{snapshotId}/timepoint-graph")
+    public Envelope<?> timepointGraph(@PathVariable long snapshotId, @RequestParam long subjectId, Authentication auth) {
+        return Envelope.success(service.timepointGraph(snapshotId, subjectId, (AppUserPrincipal) auth.getPrincipal()));
+    }
+
+    @GetMapping("/timepoint-graph/examples/{example}")
+    public Envelope<?> timepointGraphExample(@PathVariable String example, Authentication auth) {
+        return Envelope.success(service.timepointGraphExample(example, (AppUserPrincipal) auth.getPrincipal()));
+    }
+
     @GetMapping("/snapshots/doctor-intake")
     public Envelope<?> doctorIntakeHistory(@RequestParam long subjectId,
                                            @RequestParam(defaultValue = "1") int page,

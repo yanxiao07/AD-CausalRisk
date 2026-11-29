@@ -59,14 +59,16 @@
         <div class="batch-card">
           <div class="batch-card__point">
             <el-icon><Files /></el-icon>
-            <span>从档案选择已登记的资料快照，提交核验。</span>
+            <span>选受试者和冻结快照，查看时点图谱及缺项。</span>
           </div>
           <div class="batch-card__point">
             <el-icon><Connection /></el-icon>
-            <span>打开核验报告，查看仍需补证或复核的项目。</span>
+            <span>已提交的表格评估可在任务和报告中回读。</span>
           </div>
           <div class="batch-actions">
-            <el-button @click="router.push({ name: 'PatientList' })">查看研究档案</el-button>
+            <el-button type="primary" plain @click="router.push({ name: 'ResearchEvidence', query: { tab: 'table' } })">
+              打开冻结快照
+            </el-button>
             <el-button @click="router.push({ name: 'TaskList' })">打开评估任务</el-button>
           </div>
         </div>

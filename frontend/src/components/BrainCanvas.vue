@@ -18,24 +18,18 @@
   </button>
 
   <div class="canvas-shell" id="canvas-shell" tabindex="0" role="img"
-       aria-label="可拖动旋转的三维水晶大脑模型，内部有蓝色神经电流光点流动，悬浮标注：数据融合、因果推断、风险预测、个体解释">
+       aria-label="可拖动旋转的三维水晶大脑模型">
     <canvas id="brain-canvas"></canvas>
   </div>
 
   <svg class="leader-layer" id="leader-layer" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
 
   <div class="labels" id="labels">
-    <div class="brain-label" data-anchor="fusion">
-      <button class="label-chip" type="button" aria-pressed="false" aria-haspopup="dialog" aria-controls="detail-drawer"><span class="label-dot" aria-hidden="true"></span>数据融合</button>
-    </div>
-    <div class="brain-label" data-anchor="causal">
-      <button class="label-chip" type="button" aria-pressed="false" aria-haspopup="dialog" aria-controls="detail-drawer"><span class="label-dot" aria-hidden="true"></span>因果推断</button>
-    </div>
-    <div class="brain-label" data-anchor="risk">
-      <button class="label-chip" type="button" aria-pressed="false" aria-haspopup="dialog" aria-controls="detail-drawer"><span class="label-dot" aria-hidden="true"></span>风险预测</button>
-    </div>
-    <div class="brain-label" data-anchor="explain">
-      <button class="label-chip" type="button" aria-pressed="false" aria-haspopup="dialog" aria-controls="detail-drawer"><span class="label-dot" aria-hidden="true"></span>个体解释</button>
+    <div v-for="(entry, anchor) in exploreDetails" :key="anchor" class="brain-label" :data-anchor="anchor">
+      <button class="label-chip" type="button" aria-pressed="false" aria-haspopup="dialog" aria-controls="detail-drawer"
+        @click.stop="$emit('detail', anchor, $event.currentTarget)">
+        <span class="label-dot" aria-hidden="true"></span>{{ entry.title }}
+      </button>
     </div>
   </div>
 
@@ -43,7 +37,7 @@
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M5.3 7.2V3.9a1.15 1.15 0 0 1 2.3 0v2.8-4.1a1.15 1.15 0 0 1 2.3 0v4.1-2.9a1.15 1.15 0 0 1 2.3 0v5.3c0 3-1.8 4.7-4.6 4.7-2.2 0-3.5-1.1-4.7-3.1L1.7 8.8c-.4-.7-.2-1.4.4-1.8.6-.4 1.3-.2 1.8.4l1.4 1.8" stroke="currentColor" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
-    <span>拖动旋转 · 悬停吸收 · 点击标签查看详情</span>
+    <span>拖动旋转 · 选择标签查看项目能力</span>
   </div>
 
   <div class="credit" id="credit" hidden>
@@ -65,7 +59,7 @@
     请使用支持 WebGL 的现代浏览器打开，例如最新版 Chrome、Edge 或 Safari。
   </div>
 
-  <p class="sr-only">这是一个医疗风的水晶大脑三维可视化。模型可以拖动旋转，周围悬浮四个可交互标签：数据融合、因果推断、风险预测、个体解释。蓝色电信号圆点沿大脑内部不可见的光滑神经电流持续流动。悬停标签时，所有圆点会离开电流、平滑转向并飞入标签，随后隐藏并被储存，标签随吸入数量逐步增强高光；全部吸入后脑内不再有游走圆点。光标离开标签时，被储存的圆点从标签位置重新出现，飞回脑内神经电流继续流转。点击任意标签可展开对应的功能详情。真实解剖几何加载失败时，会使用程序生成的水晶脑形态。</p>
+  <p class="sr-only">使用 Tab 选择功能标签，按回车打开说明。</p>
   <noscript>
     <div class="noscript-note"><strong>需要启用 JavaScript</strong><br>启用后即可查看并拖动这颗水晶大脑。</div>
   </noscript>
@@ -85,13 +79,14 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
 import { onMounted, onUnmounted, watch } from 'vue'
 
 import brainModelUrl from '@/assets/brain.glb?url'
+import { exploreDetails } from '@/data/exploreDetails'
 
 const props = defineProps({
   /** When true the render loop runs; when false the scene is frozen (login state). */
   isActive: { type: Boolean, default: false },
 })
 
-defineEmits(['close'])
+defineEmits(['close', 'detail'])
 
 // 诊断日志只在开发环境输出：生产构建控制台保持干净（降级已由 UI 状态提示）。
 const devWarn = (...args) => {
@@ -247,7 +242,6 @@ const _trackTrailPoint = new THREE.Vector3();
 let activeLabelKey = null;
 let signalResetPending = false;
 let signalHold = false;
-let lastPointerType = 'mouse';
 const activeLabelAnchor = new THREE.Vector3();
 const AUTO_BASE_Y = -0.25;
 const AUTO_BASE_X = 0.015;
@@ -466,21 +460,12 @@ function initLabelInteraction(){
       if (activeLabelKey === key) setActiveLabel(null);
     });
 
-    button.addEventListener('click', (event) => {
-      event.stopPropagation();
-      if (lastPointerType === 'touch') setActiveLabel(key);
-      if (typeof window.ADShowLabelDetail === 'function') {
-        window.ADShowLabelDetail(key, button);
-      }
-    });
-
     button.addEventListener('pointerdown', (event) => {
       event.stopPropagation();
     });
   });
 
   trackListener(window, 'pointerdown', (event) => {
-    lastPointerType = event.pointerType || 'mouse';
     const target = event.target;
     if (target && target.closest && target.closest('.brain-label')) return;
     if (signalHold) return;

@@ -978,6 +978,48 @@ class ResearchTableAssessmentService {
         return observation;
     }
 
+    JsonNode timepointGraph(long snapshotId, long subjectId, AppUserPrincipal principal) {
+        requireResearchRole(principal);
+        Snapshot snapshot = graphSnapshot(snapshotId, subjectId, principal);
+        var binding = snapshot.binding();
+        var lookup = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                .put("snapshotId", snapshotId).put("subjectId", subjectId).put("runId", binding.runId())
+                .put("requestSha256", binding.requestSha256()).put("inputSha256", binding.inputSha256())
+                .put("contextSha256", binding.contextSha256());
+        JsonNode result = graphReply(lookup);
+        Snapshot current = graphSnapshot(snapshotId, subjectId, principal);
+        if (!snapshot.binding().equals(current.binding()) || !snapshot.dataScope().equals(current.dataScope())) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+        return ResearchGraphReceipt.validate(result, lookup, snapshot.dataScope(),
+                snapshot.request().path("indexDate").asText(), snapshot.request().path("availabilityPolicy").asText());
+    }
+
+    private Snapshot graphSnapshot(long snapshotId, long subjectId, AppUserPrincipal principal) {
+        return jdbc.query("SELECT * FROM research_table_snapshot WHERE id=? AND subject_id=?",
+                        (row, index) -> readSnapshot(row, principal), snapshotId, subjectId).stream().findFirst()
+                .orElseThrow(() -> new BusinessException(ErrorCode.ACCESS_DENIED));
+    }
+
+    JsonNode timepointGraphExample(String example, AppUserPrincipal principal) {
+        requireResearchRole(principal);
+        if (!Set.of("before-index", "unknown-availability").contains(example)) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "未知的时点图谱测试样例");
+        }
+        var lookup = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("example", example);
+        return ResearchGraphReceipt.validate(graphReply(lookup), lookup, "CONSTRUCTED_EXAMPLE", null, "AS_OF_INDEX");
+    }
+
+    private JsonNode graphReply(JsonNode lookup) {
+        try {
+            var reply = client.graphTimepoint(lookup.toString().getBytes(StandardCharsets.UTF_8));
+            if (reply != null && reply.httpStatus() == 200) return reply.body();
+        } catch (IllegalArgumentException invalid) {
+            throw new BusinessException(ErrorCode.RESEARCH_UNAVAILABLE, "时点图谱宿主回执无效");
+        }
+        throw new BusinessException(ErrorCode.RESEARCH_UNAVAILABLE, "时点图谱宿主未就绪或未登记此快照");
+    }
+
     List<SnapshotOption> snapshots(long subjectId, AppUserPrincipal principal) {
         requireResearchRole(principal);
         if (!access.canReadRawScores(principal, subjectId)) {

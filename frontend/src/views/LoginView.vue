@@ -92,7 +92,7 @@
     </span>
   </button>
 
-  <BrainCanvas :is-active="isExpanded" @close="closeScene" />
+  <BrainCanvas :is-active="isExpanded" @close="closeScene" @detail="openDetail" />
 
   <div class="global-ekg" aria-hidden="true"><div class="global-ekg-track"></div></div>
 
@@ -104,37 +104,38 @@
     aria-labelledby="detail-title"
     :aria-hidden="String(!detailOpen)"
     :inert="!detailOpen"
-    :class="{ 'is-mounted': detailMounted, 'is-open': detailOpen }"
+    :class="{ 'is-open': detailOpen }"
+    v-show="detailMounted"
+    @keydown.esc.stop.prevent="backToScene"
   >
     <div class="detail-inner">
       <div class="detail-top">
-        <span class="detail-kicker">AD-CausalRisk / Exploration</span>
-        <button class="detail-back" id="detail-back" type="button" @click="backToScene">
+        <span class="detail-kicker">AD-CausalRisk · 项目能力</span>
+        <button class="detail-back" id="detail-back" ref="detailBackButton" type="button" @click="backToScene">
           <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
             <path d="M11 7H3M6 3 2 7l4 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
           返回 3D 视图
         </button>
       </div>
-      <div class="detail-index" id="detail-index">{{ detail.index }}</div>
       <h2 class="detail-title" id="detail-title">
         {{ detail.title }}
         <span v-if="detail.en" class="detail-title__en">{{ detail.en }}</span>
       </h2>
+      <p class="detail-headline">{{ detail.headline }}</p>
       <p class="detail-desc" id="detail-desc">{{ detail.desc }}</p>
 
-      <!-- 区块 1：核心能力 -->
-      <section class="detail-block">
-        <h3 class="detail-block__label"><span>核心能力</span></h3>
-        <p class="detail-capability" id="detail-capability">{{ detail.capability }}</p>
-        <div class="detail-tags" id="detail-tags">
-          <span v-for="tag in detail.tags" :key="tag" class="detail-tag">{{ tag }}</span>
-        </div>
+      <section class="detail-block" aria-label="操作路径">
+        <ol class="detail-flow">
+          <li v-for="step in detail.flow" :key="step.title">
+            <strong>{{ step.title }}</strong>
+            <span>{{ step.text }}</span>
+          </li>
+        </ol>
       </section>
 
-      <!-- 区块 2：技术亮点 -->
       <section class="detail-block">
-        <h3 class="detail-block__label"><span>技术亮点</span></h3>
+        <h3 class="detail-block__label"><span>{{ detail.badge }}</span></h3>
         <ul class="detail-highlights" id="detail-highlights">
           <li v-for="item in detail.highlights" :key="item.title" class="highlight">
             <span class="highlight__icon" aria-hidden="true">
@@ -146,20 +147,6 @@
             </div>
           </li>
         </ul>
-      </section>
-
-      <!-- 区块 3：业务指标 -->
-      <section class="detail-block">
-        <h3 class="detail-block__label"><span>业务指标</span></h3>
-        <div class="detail-stats" id="detail-metrics">
-          <article v-for="metric in detail.metrics" :key="metric.label" class="stat">
-            <p class="stat__label">{{ metric.label }}</p>
-            <p class="stat__value">
-              {{ metric.value }}<small v-if="metric.unit">{{ metric.unit }}</small>
-            </p>
-            <p class="stat__note">{{ metric.note }}</p>
-          </article>
-        </div>
       </section>
 
       <div class="detail-note" id="detail-note">{{ detail.note }}</div>
@@ -202,7 +189,7 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Connection, Files, Histogram, Lightning, Lock, Medal } from '@element-plus/icons-vue'
+import { Connection, Files, Histogram, Lock, Medal } from '@element-plus/icons-vue'
 
 import BrainCanvas from '@/components/BrainCanvas.vue'
 import LoginCard from '@/components/LoginCard.vue'
@@ -215,7 +202,6 @@ import '@/styles/login-3d.css'
 /** 技术亮点的小图标：数据里只存语义 key，具体图标在这里映射，数据文件保持纯净。 */
 const HIGHLIGHT_ICONS = {
   layers: Files,
-  bolt: Lightning,
   shield: Lock,
   route: Connection,
   medal: Medal,
@@ -234,17 +220,17 @@ const currentRole = ref('doctor')
 const hasOpenedScene = ref(false)
 const detailMounted = ref(false)
 const detailOpen = ref(false)
+const detailBackButton = ref(null)
 const helpDialog = ref(null)
 
 const EMPTY_DETAIL = {
-  index: '',
   title: '',
   en: '',
+  badge: '',
+  headline: '',
   desc: '',
-  capability: '',
+  flow: [],
   highlights: [],
-  tags: [],
-  metrics: [],
   note: ''
 }
 const detail = ref(EMPTY_DETAIL)
@@ -252,6 +238,7 @@ const detail = ref(EMPTY_DETAIL)
 const activeMeta = computed(() => roleMeta[currentRole.value] ?? roleMeta.doctor)
 
 let detailCloseTimer = null
+let detailTrigger = null
 
 function setRole(role) {
   if (role in roleMeta) currentRole.value = role
@@ -285,7 +272,7 @@ function toggleScene() {
   else openScene()
 }
 
-function openDetail(key) {
+function openDetail(key, trigger) {
   const entry = exploreDetails[key]
   if (!entry || !isExpanded.value) return
   if (detailCloseTimer) {
@@ -293,10 +280,14 @@ function openDetail(key) {
     detailCloseTimer = null
   }
   detail.value = entry
+  detailTrigger = trigger
   detailMounted.value = true
   detailOpen.value = true
   setBodyClass('scene-detail', true)
   setBodyClass('scene-detail-covered', false)
+  nextTick(() => {
+    if (detailOpen.value) detailBackButton.value?.focus({ preventScroll: true })
+  })
 }
 
 function closeDetail(immediate = false) {
@@ -315,6 +306,9 @@ function closeDetail(immediate = false) {
 
 function backToScene() {
   closeDetail()
+  const trigger = detailTrigger
+  detailTrigger = null
+  nextTick(() => trigger?.focus({ preventScroll: true }))
 }
 
 function openHelp() {
@@ -331,11 +325,6 @@ function closeHelp() {
   else dialog.removeAttribute('open')
 }
 
-/** Bridge consumed by the 3D stage when a floating label is activated. */
-function handleLabelDetail(key) {
-  openDetail(key)
-}
-
 function onLoggedIn(payload) {
   if (!payload) return
   // 3D 场景通过 window 桥读取当前用户
@@ -347,7 +336,6 @@ function onLoggedIn(payload) {
 onMounted(() => {
   // 登录页的 html/body 规则收敛在 body.login-3d 作用域下
   setBodyClass('login-3d', true)
-  window.ADShowLabelDetail = handleLabelDetail
   // Deep link for review/screenshots: /?scene=1 opens the 3D view on load.
   const params = new URLSearchParams(window.location.search)
   if (params.get('scene') === '1' || params.get('scene') === 'true') {
@@ -357,7 +345,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (detailCloseTimer) window.clearTimeout(detailCloseTimer)
-  delete window.ADShowLabelDetail
   delete window.__ADBrainRequested
   delete window.__ADAuthUser
   setBodyClass('login-3d', false)

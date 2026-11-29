@@ -14,7 +14,7 @@ import sys
 from research_runtime.dynamic_host import DynamicResearchHost
 from research_runtime.dynamic_snapshot import DynamicSnapshotError, bundle_from_parts, write_bundle
 from research_runtime.examples.input_admission_constructed import constructed_pair
-from research_runtime.examples.research_table_http import MODEL_STATUS_ROUTE, handler
+from research_runtime.examples.research_table_http import GRAPH_ROUTE, MODEL_STATUS_ROUTE, handler
 from research_runtime.research_table_protocol import CONTRACT, ResearchAgentError
 
 
@@ -110,6 +110,58 @@ class DynamicHostTests(TestCase):
         with self.assertRaises(ResearchAgentError) as caught:
             self.host().resolve(RUN_ID, changed)
         self.assertEqual(caught.exception.code, "SNAPSHOT_BINDING_MISMATCH")
+
+    def test_graph_http_reads_frozen_evidence_and_runs_only_fixed_examples(self):
+        self.bundle['dataScope'] = 'CONTROLLED_RESEARCH'
+        write_bundle(DIRECTORY / "one.json", self.bundle)
+        host = self.host()
+        binding = {key: self.bundle[key] for key in
+                   ('runId', 'snapshotId', 'subjectId', 'requestSha256', 'inputSha256', 'contextSha256')}
+        with HTTPServer(("127.0.0.1", 0), handler(host.resolve, b"Bearer graph-test",
+                                                graph=host.graph_timepoint)) as server:
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            endpoint = f"http://127.0.0.1:{server.server_port}{GRAPH_ROUTE}"
+
+            def post(body, authorized=True):
+                headers = {'Content-Type': 'application/json'}
+                if authorized:
+                    headers['Authorization'] = 'Bearer graph-test'
+                with urlopen(Request(endpoint, json.dumps(body).encode(), headers), timeout=4) as response:
+                    return json.load(response)
+
+            try:
+                with mock.patch.object(host, '_assessment', side_effect=AssertionError('read only')):
+                    report = post(binding)
+                    self.assertEqual(post(binding), report)
+                self.assertEqual(report['binding'], binding)
+                self.assertEqual((report['status'], report['dataScope']), ('EVIDENCE_ONLY', 'CONTROLLED_RESEARCH'))
+                self.assertIsNone(report['cif'])
+                self.assertIsNone(report['explanation'])
+                self.assertFalse(any('value' in node for node in report['nodes']))
+                nodes = {node['feature']: node for node in report['nodes']}
+                self.assertEqual(nodes['mmse']['status'], 'SAME_DAY_ORDER_UNKNOWN')
+                self.assertEqual(nodes['mri_left_hippocampus_volume']['status'], 'NOT_IN_SNAPSHOT')
+                self.assertFalse(any(edge['status'] == 'USED' for edge in report['edges']))
+                success = post({'example': 'before-index'})
+                self.assertEqual(success['status'], 'COMPUTED_CONSTRUCTED')
+                self.assertAlmostEqual(success['explanation']['adAndOtherCifDeltaWithoutRoute'][0], .00173207351637883)
+                blocked = post({'example': 'unknown-availability'})
+                self.assertEqual(blocked['status'], 'BLOCKED')
+                self.assertIsNone(blocked['cif'])
+                self.assertIsNone(blocked['explanation'])
+                for body, authorized, expected in [(binding, False, 401),
+                        (dict(binding, subjectId=404), True, 409),
+                        (dict(binding, contextSha256='0' * 64), True, 409),
+                        (dict(binding, runId="run-missing-example"), True, 404),
+                        (dict(binding, features={}), True, 400)]:
+                    with self.subTest(status=expected):
+                        with self.assertRaises(HTTPError) as rejected:
+                            post(body, authorized)
+                        self.assertEqual(rejected.exception.code, expected)
+            finally:
+                server.shutdown()
+                worker.join(timeout=2)
 
     def test_foreign_model_identity_is_rejected(self):
         self.model["manifestSha256"] = "f" * 64

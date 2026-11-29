@@ -1,6 +1,6 @@
 <template>
   <div class="neuro-loader" :style="{ '--loader-size': `${size}px` }">
-    <canvas ref="canvas" class="neuro-loader__art" role="img" :aria-label="label" />
+    <canvas ref="canvas" class="neuro-loader__art" aria-hidden="true" />
     <p class="neuro-loader__label">
       {{ label }}
       <span class="neuro-loader__dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span>
@@ -31,7 +31,6 @@ const CENTER = SIZE / 2
 const TURN = Math.PI * 2
 const PERIOD_MS = 2240
 const DIGITS = '10100100101000100010000010100100101001001000100000'
-const TEAL = '#426b63'
 
 const OUTLINE = new Path2D(`M 459 466
   C 477 447 421 397 400 354
@@ -87,6 +86,7 @@ const SIGNALS = [
 const digitAngles = Array.from(DIGITS, (_, index) => (index / DIGITS.length) * TURN)
 
 let ctx = null
+let colors
 let raf = 0
 let observer = null
 let startTime = 0
@@ -104,7 +104,7 @@ function dot(x, y) {
 function draw(phase) {
   if (!ctx) return
   ctx.clearRect(0, 0, SIZE, SIZE)
-  ctx.strokeStyle = '#d3ddd6'
+  ctx.strokeStyle = colors.ring
   ctx.lineWidth = 1.4
   ctx.beginPath()
   ctx.arc(CENTER, CENTER, 161.5, 0, TURN)
@@ -113,7 +113,7 @@ function draw(phase) {
   ctx.font = '600 21px "IBM Plex Mono", Consolas, "Courier New", monospace'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillStyle = TEAL
+  ctx.fillStyle = colors.accent
   const head = (phase * 2 + 0.134) % 1
 
   digitAngles.forEach((angle, index) => {
@@ -134,13 +134,13 @@ function draw(phase) {
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
   ctx.lineWidth = 10.2
-  ctx.fillStyle = '#eaf0e8'
+  ctx.fillStyle = colors.fill
   ctx.fill(OUTLINE)
-  ctx.strokeStyle = TEAL
+  ctx.strokeStyle = colors.accent
   ctx.stroke(OUTLINE)
   ctx.stroke(FOLDS)
 
-  ctx.fillStyle = TEAL
+  ctx.fillStyle = colors.accent
   FIXED_NODES.forEach(([x, y]) => dot(x, y))
   for (const signal of SIGNALS) {
     const fadeIn = clamp((phase - signal.start) / 0.085)
@@ -168,6 +168,12 @@ onMounted(() => {
   if (!el) return
   ctx = el.getContext('2d')
   if (!ctx) return
+  const theme = getComputedStyle(el)
+  colors = {
+    accent: theme.getPropertyValue('--brand-600').trim(),
+    fill: theme.getPropertyValue('--brand-50').trim(),
+    ring: theme.getPropertyValue('--line-strong').trim()
+  }
   fit()
   observer = new ResizeObserver(fit)
   observer.observe(el)
@@ -219,7 +225,7 @@ onBeforeUnmount(() => {
   font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.3px;
-  color: #4a746f;
+  color: var(--ink);
   text-align: center;
 }
 
@@ -244,5 +250,9 @@ onBeforeUnmount(() => {
   40% {
     opacity: 1;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neuro-loader__dots i { animation: none; }
 }
 </style>

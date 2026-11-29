@@ -205,6 +205,10 @@ class DynamicResearchHost:
         except Exception:
             raise ResearchAgentError("HOST_BINDING_INVALID", run_id) from None
 
+    def graph_timepoint(self, body):
+        from .graph_timepoint import timepoint
+        return timepoint(body, self._snapshots.resolve)
+
 
 def main():
     """Local one-command host used by the desktop start script.
@@ -264,7 +268,7 @@ def main():
 
     from research_runtime.examples.research_table_http import handler
     server = HTTPServer((args.host, args.port), handler(host.resolve, ("Bearer " + token).encode(), host.register,
-                                                       host.model_status))
+                                                       host.model_status, host.graph_timepoint))
     handshake = snapshot_dir.parent / "dynamic-host-handshake.json"
     if handshake.exists():
         handshake.unlink()

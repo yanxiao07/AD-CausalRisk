@@ -24,6 +24,7 @@ from research_runtime.research_table_protocol import digest
 ROUTE = "/api/research-table/v1/assessments"
 SNAPSHOT_ROUTE = "/api/research-table/v1/snapshots"
 MODEL_STATUS_ROUTE = "/api/research-table/v1/models"
+GRAPH_ROUTE = "/api/research-graph/v1/timepoint"
 
 
 def cases(trained_manifest=None, trusted_sha256=None):
@@ -88,7 +89,7 @@ def static_resolver(agents):
     return resolve
 
 
-def handler(resolve, token, register=None, models=None):
+def handler(resolve, token, register=None, models=None, graph=None):
     class ResearchHandler(BaseHTTPRequestHandler):
         def setup(self):
             super().setup()
@@ -112,6 +113,12 @@ def handler(resolve, token, register=None, models=None):
             self.respond(200, dict(models=models()))
 
         def do_POST(self):
+            if self.path == GRAPH_ROUTE and graph is not None:
+                try:
+                    self.graph_timepoint(graph)
+                except (TimeoutError, ConnectionError):
+                    self.close_connection = True
+                return
             if self.path == ROUTE:
                 try:
                     try:
@@ -130,6 +137,38 @@ def handler(resolve, token, register=None, models=None):
                     self.close_connection = True
                 return
             self.send_error(404)
+
+        def graph_timepoint(self, graph):
+            lengths = self.headers.get_all('Content-Length', [])
+            if (self.headers.get('Transfer-Encoding') is not None or len(lengths) != 1
+                    or not re.fullmatch(r'[0-9]{1,4}', lengths[0]) or int(lengths[0]) > 4096
+                    or not utf8_json_media(self.headers) or not identity_encoding(self.headers)):
+                self.respond(400, dict(errorCode='GRAPH_REQUEST_INVALID'))
+                return
+            length = int(lengths[0])
+            raw = self.rfile.read(length)
+            # Consume the bounded body before rejecting credentials. Closing a
+            # Windows socket with unread request bytes can reset the 401 reply.
+            if not self.authorized():
+                self.respond(401, dict(errorCode='AUTH_REQUIRED'))
+                return
+            try:
+                if len(raw) != length:
+                    raise ValueError
+                body = decode_json(raw)
+            except (CourseProtocolError, ValueError, RecursionError, UnicodeError):
+                self.respond(400, dict(errorCode='GRAPH_REQUEST_INVALID'))
+                return
+            try:
+                result = graph(body)
+            except (DynamicSnapshotError, ValueError) as error:
+                statuses = dict(GRAPH_REQUEST_INVALID=400, GRAPH_SNAPSHOT_UNAVAILABLE=404,
+                                GRAPH_SNAPSHOT_BINDING_MISMATCH=409)
+                code = str(error)
+                self.respond(statuses.get(code, 503),
+                             dict(errorCode=code if code in statuses else 'GRAPH_UNAVAILABLE'))
+                return
+            self.respond(200, result)
 
         def register_snapshot(self, register):
             if not self.authorized():
@@ -238,16 +277,19 @@ def main():
             resolve = host.resolve
             register = host.register
             models = host.model_status
+            graph = host.graph_timepoint
             manifest = dict(mode="dynamic", cases={}, snapshots=host.describe())
         else:
             agents, manifest = cases(args.trained_manifest, args.trusted_manifest_sha256)
             resolve = static_resolver(agents)
             register = None
             models = None
+            graph = None
             manifest = dict(mode="trained" if args.trained_manifest else "contract-test", cases=manifest)
     except (ValueError, OSError, KeyError, TypeError):
         parser.exit(1, "Research model or assessment configuration unavailable.\n")
-    with HTTPServer(("127.0.0.1", args.port), handler(resolve, ("Bearer " + token).encode(), register, models)) as server:
+    with HTTPServer(("127.0.0.1", args.port), handler(resolve, ("Bearer " + token).encode(),
+                                                        register, models, graph)) as server:
         with args.manifest.open("x", encoding="utf-8") as stream:
             json.dump(dict(port=server.server_port, **manifest), stream, ensure_ascii=False)
         server.serve_forever()
