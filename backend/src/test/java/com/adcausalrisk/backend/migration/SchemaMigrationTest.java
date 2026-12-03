@@ -82,7 +82,8 @@ class SchemaMigrationTest {
                     "patient_memo", "patient_flash_card",
                     "patient_consent_record", "patient_card_draft_preview",
                     "research_project", "research_project_member", "patient_conclusion_template",
-                    "validation_grant_batch", "research_cohort_version", "research_cohort_case");
+                    "validation_grant_batch", "research_cohort_version", "research_cohort_case",
+                    "validation_case_prediction");
 
     /** Flyway's own bookkeeping table; created by Flyway, not by V1. */
     private static final String FLYWAY_HISTORY_TABLE = "flyway_schema_history";
@@ -109,7 +110,7 @@ class SchemaMigrationTest {
                 .containsExactly(
                         "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17",
                         "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33",
-                        "34", "35", "36", "37", "38", "39", "40", "41");
+                        "34", "35", "36", "37", "38", "39", "40", "41", "42");
     }
 
     /**
@@ -210,7 +211,7 @@ class SchemaMigrationTest {
 
     @Test
     void baselineDefinesExactlyTheExpectedTables() throws SQLException {
-        assertThat(BASELINE_TABLES).hasSize(42).doesNotHaveDuplicates();
+        assertThat(BASELINE_TABLES).hasSize(43).doesNotHaveDuplicates();
 
         assertThat(applicationTables())
                 .containsExactlyInAnyOrderElementsOf(

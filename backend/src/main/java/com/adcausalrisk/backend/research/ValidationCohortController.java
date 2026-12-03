@@ -27,6 +27,12 @@ public class ValidationCohortController {
         return Envelope.success(reports.run(actor, scope));
     }
 
+    @PostMapping("/api/research/validation-cohort/compare")
+    public Envelope<?> compare(@RequestBody ValidationReportService.ComparisonRequest request,
+                               @AuthenticationPrincipal AppUserPrincipal actor) {
+        return Envelope.success(reports.compare(actor, request));
+    }
+
     @GetMapping("/api/research/validation-cohort")
     public Envelope<?> cohort(@RequestParam(defaultValue = "1") int page, @AuthenticationPrincipal AppUserPrincipal actor) {
         return Envelope.success(service.cohort(actor, page));

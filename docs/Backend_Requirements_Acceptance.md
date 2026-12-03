@@ -2,7 +2,7 @@
 
 本次是四环节研究主线的有界工程支撑：复用研究Python服务及现有Java工程，补齐业务权限、来源/质量、任务/结果持久化及管理接口；验收终点为独立的后端提交、可构建源码和对应检查。研究工程验收不替代研究模型或临床验收。
 
-基线为[业务设计](Design_Guide.md)及[集成约定](Integration_Contract.md)。[课程需求 V3.2](Course_SRS_V3_2.md)保留历史背景。[Java OpenAPI](../contracts/java-business.target.openapi.json) 共156个操作，迁移至V41。表格研究任务是新评估入口，旧规则接口服务历史任务回读。
+基线为[业务设计](Design_Guide.md)及[集成约定](Integration_Contract.md)。[课程需求 V3.2](Course_SRS_V3_2.md)保留历史背景。[Java OpenAPI](../contracts/java-business.target.openapi.json) 共157个操作，迁移至V42。表格研究任务是新评估入口，旧规则接口服务历史任务回读。
 
 ## 管理员职责
 
@@ -38,7 +38,7 @@
 
 ## 可重复检查
 
-- JDK 21：在 `backend` 运行 `mvnw.cmd -B -ntp verify`（Linux/macOS 为 `./mvnw -B -ntp verify`）。Windows独立H2的519项通过，0失败/错误/跳过；该基线的路由核对覆盖156个OpenAPI操作。V34–V40 的 MySQL 8 fresh/升级已验证。
+- JDK 21：在 `backend` 运行 `mvnw.cmd -B -ntp verify`（Linux/macOS 为 `./mvnw -B -ntp verify`）。Windows独立H2的520项通过，0失败/错误/跳过；该基线的路由核对覆盖157个OpenAPI操作。V34–V40 的 MySQL 8 fresh/升级已验证；V41 已完成 MySQL 8 V1–V41 fresh 与 V40→V41 升级；V42 验证预测表目前仅 H2/迁移测试验证。
 - 仓库根目录：同一已安装测试依赖的Python执行`python -m unittest discover -s tests -p test_contracts_and_fixture.py -v`，5项契约/fixtures检查。旧规则计算用于回归检查。
 - 与真实Python的合成联调验证完整/BLOCKED/原始超界值、导入身份、输入不可变、审计和正常Java重启后的结果读取。客户端模拟测试与真实HTTP分别记录，不把Mock当算法或临床证据。
 - 表格研究通道用[真实 HTTP 验收](../backend/README.md#本地研究任务联调)验证独立 Python 进程、登录会话、已训练权重、人工快照、结果回读及权限。验收使用新内存 H2。
@@ -47,7 +47,7 @@
 
 ## 仍未完成
 
-1. **目标 MySQL 8**：隔离 MySQL 8.0.46 已验 V22→V27→V29，并完成 **V1–V39 fresh、V37→V38 与 V38→V39 升级**、旧授权回填、模板种子与 Hibernate 校验；V1–V40 fresh 与 V39→V40 升级已通过，批次表唯一约束/外键与 Hibernate 校验正常；V41 的队列版本/完整性表已完成 V1–V41 fresh 与 V40→V41 升级，主键/唯一约束/外键与 Hibernate 校验通过。生产部署、在线恢复与真实进程中断演练尚未验收。 [MySQL 验收](MySQL8_Acceptance.md)
+1. **目标 MySQL 8**：隔离 MySQL 8.0.46 已验 V22→V27→V29，并完成 **V1–V39 fresh、V37→V38 与 V38→V39 升级**、旧授权回填、模板种子与 Hibernate 校验；V1–V40 fresh 与 V39→V40 升级已通过，批次表唯一约束/外键与 Hibernate 校验正常；V41 的队列版本/完整性表已完成 V1–V41 fresh 与 V40→V41 升级，主键/唯一约束/外键与 Hibernate 校验通过；V42 的验证预测表仍需真实 MySQL 8 复验。生产部署、在线恢复与真实进程中断演练尚未验收。 [MySQL 验收](MySQL8_Acceptance.md)
 2. **真实研究接入**：六个表格模型的参数、状态和训练参考已通过[数值组件核验](Model_Artifact_Admission.md)，完整独立上下文、量表完成/QC、首次可用时间及执行许可仍待准入。真实患者推理、图模型业务评估、真实宿主报告证据、FR-22 业务实验配置包及 FR-25 真实双批监测仍开放。
 3. **生产部署条件**：V20 已提供任务租约/执行者归属与过期恢复，避免多实例重复领取；CSRF 已接入 Cookie 会话与 `X-CSRF-TOKEN`。公网部署仍需验证会话 Cookie 策略、反向代理、审计可靠性与容量；本次只提交本地研究业务，不部署。
 4. **科研/临床**：固定先验增益未确立、结构不可估、阈值SUPPRESSED及其他研究限制保持；演示仅使用人工快照及现有权重。

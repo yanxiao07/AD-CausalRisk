@@ -1261,11 +1261,46 @@ class ResearchTableAssessmentService {
         }
         // Only the execution that still owns the task may write its terminal state. A slow
         // attempt that was overtaken by a retry must not overwrite the newer outcome.
-        jdbc.update("""
+        int updated = jdbc.update("""
                 UPDATE research_table_task
                 SET status=?,error_code=?,result_json=?,executor_id=NULL,lease_expires_at=NULL,updated_at=?
                 WHERE id=? AND status='RUNNING' AND execution_id=?
                 """, status, code, result, Timestamp.from(clock.instant()), taskId, executionId);
+        if (updated == 1 && "COMPLETED".equals(status) && result != null) {
+            recordValidationPrediction(snapshot, result);
+        }
+    }
+
+    /**
+     * Index a completed prediction by subject + artifact so a validation cohort can
+     * hold the same case under multiple model versions. This is deliberately
+     * idempotent: retries and re-submissions may reach the same terminal task.
+     */
+    private void recordValidationPrediction(Snapshot snapshot, String result) {
+        try {
+            JsonNode parsed = protocol.parse(result.getBytes(StandardCharsets.UTF_8));
+            JsonNode probability = parsed.path("prediction").path("adCif24m");
+            String artifact = snapshot.model().path("artifactSha256").asText(null);
+            if (!probability.isNumber() || artifact == null || !artifact.matches("[a-f0-9]{64}")) return;
+            BigDecimal risk = probability.decimalValue();
+            if (risk.signum() < 0 || risk.compareTo(BigDecimal.ONE) > 0) return;
+            boolean clinicalUse = parsed.path("clinicalUse").asBoolean(false);
+            Long subjectId = snapshot.binding().subjectId();
+            String inputSha256 = snapshot.binding().inputSha256();
+            jdbc.update("""
+                    INSERT INTO validation_case_prediction
+                        (subject_id,artifact_sha256,snapshot_id,risk,input_sha256,clinical_use,created_at)
+                    SELECT ?,?,?,?,?,?,?
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM validation_case_prediction
+                        WHERE subject_id=? AND artifact_sha256=? AND snapshot_id=?)
+                    """, subjectId, artifact, snapshot.binding().snapshotId(), risk, inputSha256,
+                    clinicalUse, Timestamp.from(clock.instant()),
+                    subjectId, artifact, snapshot.binding().snapshotId());
+        } catch (IOException | RuntimeException ignored) {
+            // A prediction index is supporting evidence. Never fail the task's terminal state
+            // because an optional validation index row could not be written.
+        }
     }
 
     private void validateControlledCompletion(Snapshot snapshot, ResearchTableClient.Reply reply) {

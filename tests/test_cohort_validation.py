@@ -34,3 +34,47 @@ class CohortValidationTests(unittest.TestCase):
             with self.subTest(probability=probability):
                 with self.assertRaisesRegex(ValueError, "INVALID_VALIDATION_ROW"):
                     evaluate(cases("AD", probability, 5))
+
+    def test_extended_metrics_are_bounded_and_reproducible(self):
+        rows = []
+        for probability in (0.05, 0.25, 0.45, 0.65):
+            for outcome in ("AD", "OTHER_DEMENTIA"):
+                for index in range(5):
+                    rows.append({
+                        "outcome": outcome,
+                        "probability": probability,
+                        "ageYears": 60 + index,
+                        "sex": "OTHER" if probability == 0.65 and outcome == "AD" and index < 2
+                        else ("F" if index % 2 else "M"),
+                        "mmse": 20 + index,
+                    })
+        first = evaluate(rows)
+        second = evaluate(rows)
+        self.assertEqual(first["status"], "COMPLETED")
+        extensions = first["metrics"]["extensions"]
+        self.assertEqual(extensions["schemaVersion"], "cohort-validation-extensions-v1")
+        self.assertEqual(extensions["bootstrap"]["samples"], 1000)
+        self.assertEqual(extensions["bootstrap"]["seed"], 20261203)
+        self.assertEqual(first["metrics"]["extensions"]["bootstrap"],
+                         second["metrics"]["extensions"]["bootstrap"])
+        self.assertEqual(len(extensions["decisionCurve"]["model"]), 8)
+        self.assertTrue(extensions["calibrationBins"][0]["suppressed"] is False)
+        self.assertEqual(extensions["subgroups"]["sex"]["OTHER"]["message"], "样本量不足")
+        self.assertTrue(extensions["subgroups"]["sex"]["OTHER"]["suppressed"])
+        self.assertNotIn("ageYears", str(extensions))
+
+    def test_missing_outcome_sensitivity_uses_attainable_scenarios(self):
+        rows = (cases("AD", 0.05, 5) + cases("OTHER_DEMENTIA", 0.05, 5)
+                + cases("UNKNOWN", 0.05, 5))
+        missing = evaluate(rows)["metrics"]["extensions"]["missingOutcomeSensitivity"]
+        self.assertEqual(missing["unknownCases"], 5)
+        self.assertEqual(missing["scenarios"]["unknownAsEvent"]["status"], "COMPLETED")
+        self.assertEqual(missing["scenarios"]["unknownAsNonEvent"]["status"], "COMPLETED")
+        self.assertGreater(missing["scenarios"]["unknownAsEvent"]["metrics"]["observedRate"], 0.5)
+
+    def test_optional_covariates_are_validated(self):
+        for patch in ({"ageYears": 121}, {"mmse": 31}, {"sex": "x" * 21}):
+            with self.subTest(patch=patch):
+                row = {"outcome": "AD", "probability": 0.05, **patch}
+                with self.assertRaisesRegex(ValueError, "INVALID_VALIDATION_ROW"):
+                    evaluate([row] * 5)

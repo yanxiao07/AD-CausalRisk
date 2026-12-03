@@ -67,18 +67,27 @@ class ValidationCohortService {
     private static final String CASE_SOURCE = """
             FROM validation_cohort_enrollment e
             JOIN subject s ON s.id=e.subject_id
+            JOIN validation_case_prediction p ON p.subject_id=s.id
+            JOIN (
+                SELECT ranked.id
+                FROM (
+                    SELECT p2.id,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY p2.subject_id,p2.artifact_sha256
+                               ORDER BY p2.created_at DESC,p2.id DESC) AS rn
+                    FROM validation_case_prediction p2
+                    WHERE p2.risk IS NOT NULL
+                ) ranked
+                WHERE ranked.rn=1
+            ) latest ON latest.id=p.id
+            JOIN research_table_snapshot ss ON ss.id=p.snapshot_id
             LEFT JOIN validation_follow_up f ON f.subject_id=s.id
-            LEFT JOIN research_table_task t ON t.id=(
-                SELECT COALESCE(MIN(CASE WHEN first_task.status='COMPLETED' THEN first_task.id END), MIN(first_task.id))
-                FROM research_table_task first_task
-                JOIN research_table_snapshot first_snapshot ON first_snapshot.id=first_task.snapshot_id
-                WHERE first_snapshot.subject_id=s.id AND first_snapshot.doctor_handoff=TRUE)
-            LEFT JOIN research_table_snapshot ss ON ss.id=t.snapshot_id
             WHERE e.researcher_id=? AND s.data_version LIKE 'care-%'
             """ + AUTHORIZATION_ALLOWS;
     private static final String CASES = """
-            SELECT e.id,e.project_code,t.status,t.result_json,ss.request_json,ss.model_json,
-                ss.input_sha256,f.outcome,f.observed_date
+            SELECT e.id,e.project_code,'COMPLETED' AS status,NULL AS result_json,
+                ss.request_json,ss.model_json,p.input_sha256,f.outcome,f.observed_date,
+                p.risk,p.clinical_use
             """ + CASE_SOURCE;
 
     private final JdbcTemplate jdbc;
@@ -142,7 +151,7 @@ class ValidationCohortService {
     public List<ScopeOption> scopes(AppUserPrincipal actor) {
         requireRole(actor, "RESEARCHER");
         return jdbc.query("SELECT DISTINCT e.project_code,ss.model_json " + CASE_SOURCE
-                        + " AND t.status='COMPLETED' ORDER BY e.project_code",
+                        + " ORDER BY e.project_code",
                 (row, i) -> {
                     JsonNode model = node(row.getString("model_json"));
                     return new ScopeOption(row.getString("project_code"), model.path("artifactSha256").asText(),
@@ -334,7 +343,6 @@ class ValidationCohortService {
         LocalDate observedDate = row.getObject("observed_date", LocalDate.class);
         JsonNode request = node(row.getString("request_json"));
         JsonNode model = node(row.getString("model_json"));
-        JsonNode result = node(row.getString("result_json"));
         LocalDate index = request.hasNonNull("indexDate") ? LocalDate.parse(request.path("indexDate").asText()) : null;
         LocalDate horizon = index == null ? null : index.plusMonths(24);
         Map<String, BigDecimal> inputs = new LinkedHashMap<>();
@@ -342,13 +350,12 @@ class ValidationCohortService {
             JsonNode value = request.path("features").path(key).path("value");
             if (value.isNumber()) inputs.put(key, value.decimalValue());
         }
-        JsonNode probability = result.path("prediction").path("adCif24m");
-        BigDecimal risk = "COMPLETED".equals(status) && probability.isNumber() ? probability.decimalValue() : null;
+        BigDecimal risk = row.getBigDecimal("risk");
         if (risk != null && (risk.signum() < 0 || risk.compareTo(BigDecimal.ONE) > 0)) risk = null;
-        JsonNode clinical = result.path("clinicalUse");
+        Boolean clinicalUse = row.getObject("clinical_use") == null ? null : row.getBoolean("clinical_use");
         return new Case(row.getString("id"), row.getString("project_code"), status == null ? "PENDING" : status,
                 index, horizon, risk, modelLabel(model), model.path("artifactSha256").asText(null),
-                clinical.isBoolean() ? clinical.booleanValue() : null, row.getString("input_sha256"), inputs,
+                clinicalUse, row.getString("input_sha256"), inputs,
                 observedDate, outcome24m(index, horizon, row.getString("outcome"), observedDate));
     }
 

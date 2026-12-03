@@ -15646,6 +15646,97 @@
           }
         ]
       }
+    },
+    "/api/research/validation-cohort/compare": {
+      "post": {
+        "operationId": "compareValidationReports",
+        "summary": "Compare two artifact reports on the same frozen cases",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidationComparisonRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Comparison result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ValidationComparison"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or incompatible scopes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Calculator unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -15825,6 +15916,11 @@
                   "unknownCases": {
                     "type": "integer",
                     "minimum": 0
+                  },
+                  "extensions": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "description": "Extended research metrics (calibration, bootstrap, subgroups, DCA, missing-outcome sensitivity)."
                   }
                 },
                 "required": [
@@ -21771,6 +21867,59 @@
             "items": {
               "$ref": "#/components/schemas/ResearchCohortCompletenessCase"
             }
+          }
+        }
+      },
+      "ValidationComparisonRequest": {
+        "type": "object",
+        "required": [
+          "project",
+          "leftArtifactSha256",
+          "rightArtifactSha256"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{0,49}$"
+          },
+          "leftArtifactSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "rightArtifactSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "ValidationComparison": {
+        "type": "object",
+        "required": [
+          "project",
+          "includedCases",
+          "left",
+          "right",
+          "notice"
+        ],
+        "properties": {
+          "project": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{0,49}$"
+          },
+          "includedCases": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000
+          },
+          "left": {
+            "$ref": "#/components/schemas/ValidationReport"
+          },
+          "right": {
+            "$ref": "#/components/schemas/ValidationReport"
+          },
+          "notice": {
+            "type": "string"
           }
         }
       }

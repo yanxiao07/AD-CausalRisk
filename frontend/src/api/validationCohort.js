@@ -12,6 +12,9 @@ export const getValidationReport = params =>
 export const runValidationReport = data =>
   request.post('/research/validation-cohort/report', data, { silent: true })
 
+export const compareValidationReports = data =>
+  request.post('/research/validation-cohort/compare', data, { silent: true })
+
 export const grantValidationCase = data =>
   request.put('/research/validation-cohort/grant', data, { silent: true })
 

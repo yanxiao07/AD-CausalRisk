@@ -85,6 +85,7 @@ class ValidationGrantBatchApiTest {
         jdbc.update("DELETE FROM validation_grant_batch WHERE project_code=?", PROJECT);
         jdbc.update("DELETE FROM validation_cohort_enrollment WHERE project_code=?", PROJECT);
         jdbc.update("DELETE FROM patient_consent_record WHERE subject_id IN (?,?)", subjectId, secondSubjectId);
+        jdbc.update("DELETE FROM validation_case_prediction WHERE subject_id IN (?,?)", subjectId, secondSubjectId);
         jdbc.update("DELETE FROM research_table_snapshot WHERE subject_id IN (?,?)", subjectId, secondSubjectId);
         jdbc.update("DELETE FROM research_project_member WHERE project_code=?", PROJECT);
         jdbc.update("DELETE FROM research_project WHERE project_code=?", PROJECT);
@@ -256,6 +257,13 @@ class ValidationGrantBatchApiTest {
                      data_scope,input_sha256,context_sha256,doctor_handoff)
                 VALUES (?,?,'{}',?,?,'{}','CONSTRUCTED_VALIDATION',?,?,TRUE)
                 """, id, doctorId, digest, digest, digest, digest);
+        Long snapshotId = jdbc.queryForObject(
+                "SELECT MAX(id) FROM research_table_snapshot WHERE subject_id=?", Long.class, id);
+        jdbc.update("""
+                INSERT INTO validation_case_prediction
+                    (subject_id,artifact_sha256,snapshot_id,risk,input_sha256,clinical_use,created_at)
+                VALUES (?,?,?,?,?,FALSE,CURRENT_TIMESTAMP)
+                """, id, digest, snapshotId, new java.math.BigDecimal("0.2"), digest);
     }
 
     private void consent(Long id, boolean researchUse, boolean followUpContact) {

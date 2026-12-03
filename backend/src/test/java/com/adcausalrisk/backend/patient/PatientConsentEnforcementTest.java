@@ -97,6 +97,13 @@ class PatientConsentEnforcementTest {
                      data_scope,input_sha256,context_sha256,doctor_handoff)
                 VALUES (?,?,'{}',?,?,'{}','CONSTRUCTED_VALIDATION',?,?,TRUE)
                 """, subjectId, doctorId, digest, digest, digest, digest);
+        Long snapshotId = jdbc.queryForObject(
+                "SELECT MAX(id) FROM research_table_snapshot WHERE subject_id=?", Long.class, subjectId);
+        jdbc.update("""
+                INSERT INTO validation_case_prediction
+                    (subject_id,artifact_sha256,snapshot_id,risk,input_sha256,clinical_use,created_at)
+                VALUES (?,?,?,?,?,FALSE,CURRENT_TIMESTAMP)
+                """, subjectId, digest, snapshotId, new java.math.BigDecimal("0.2"), digest);
         patientPermissions =
                 jdbc.queryForList(
                         "SELECT subject_id, permission_type FROM subject_permission WHERE user_id = ?",
@@ -116,6 +123,7 @@ class PatientConsentEnforcementTest {
 
     @AfterEach
     void cleanUp() {
+        jdbc.update("DELETE FROM validation_case_prediction WHERE subject_id = ?", subjectId);
         jdbc.update("DELETE FROM validation_cohort_enrollment WHERE subject_id = ?", subjectId);
         jdbc.update("DELETE FROM validation_follow_up WHERE subject_id = ?", subjectId);
         jdbc.update("DELETE FROM follow_up_response WHERE follow_up_id IN"

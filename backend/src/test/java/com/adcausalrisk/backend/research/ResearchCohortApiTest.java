@@ -23,6 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.nio.charset.StandardCharsets;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -94,6 +95,11 @@ class ResearchCohortApiTest {
                 "{\"prediction\":{\"adCif24m\":0.19},\"clinicalUse\":false}");
         taskId = jdbc.queryForObject("SELECT MAX(id) FROM research_table_task", Long.class);
         jdbc.update("""
+                INSERT INTO validation_case_prediction
+                    (subject_id,artifact_sha256,snapshot_id,risk,input_sha256,clinical_use,created_at)
+                VALUES (?,?,?,?,?,FALSE,CURRENT_TIMESTAMP)
+                """, subjectId, digest, snapshotId, new BigDecimal("0.19"), digest);
+        jdbc.update("""
                 INSERT INTO patient_consent_record
                     (subject_id,user_id,research_use,follow_up_contact,recorded_at)
                 VALUES (?,?,TRUE,TRUE,CURRENT_TIMESTAMP)
@@ -116,6 +122,7 @@ class ResearchCohortApiTest {
 
     @AfterEach
     void cleanUp() {
+        jdbc.update("DELETE FROM validation_case_prediction WHERE subject_id=?", subjectId);
         jdbc.update("DELETE FROM research_cohort_case WHERE subject_id=?", subjectId);
         jdbc.update("DELETE FROM research_cohort_version WHERE project_code=?", PROJECT);
         jdbc.update("DELETE FROM validation_follow_up WHERE subject_id=?", subjectId);
