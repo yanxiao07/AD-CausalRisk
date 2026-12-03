@@ -1,10 +1,18 @@
 # MySQL 8 专用测试库验收
 
-本页服务历史需求 V3.2 的数据库和历史恢复验收。仓库以 MySQL 8 为目标，默认 CI 使用 H2。下列步骤只面向专用 MySQL 8 测试实例和公开构造数据；**V1–V41 fresh、V40→V41 升级、备份恢复与租约恢复演练均已在隔离实例执行**。生产部署、真实评估中途杀进程与生产备份策略仍未验收。V42 的 `validation_case_prediction` 当前仅经 H2/迁移测试验证，尚未在真实 MySQL 8 复验。不要使用现有业务库或将测试库地址提交进 Git。
+本页服务历史需求 V3.2 的数据库和历史恢复验收。仓库以 MySQL 8 为目标，默认 CI 使用 H2。下列步骤只面向专用 MySQL 8 测试实例和公开构造数据；**V1–V42 fresh、V41→V42 升级、备份恢复与租约恢复演练均已在隔离实例执行**。生产部署、真实评估中途杀进程与生产备份策略仍未验收。不要使用现有业务库或将测试库地址提交进 Git。
+
+**V42 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V42 fresh** 与 **V41→V42 升级**；`validation_case_prediction` 的主键、`(subject_id,artifact_sha256,snapshot_id)` 唯一约束、subject/snapshot 外键、索引与 Hibernate `validate` 均通过。
 
 **V41 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V41 fresh** 与 **V40→V41 升级**；`research_cohort_version` / `research_cohort_case` 的主键、外键、唯一约束、`validation_follow_up` 的失访列与 Hibernate `validate` 均通过。上线前仍需按生产参数复跑部署与备份恢复。
 
-**V42 状态**：`validation_case_prediction`（subject+artifact+snapshot 唯一、subject/snapshot 外键、索引）仅通过 H2 迁移测试，真实 MySQL 8 fresh/upgrade 仍待补。
+## V42 增量（2026-12-03）
+
+- 隔离实例：MySQL **8.0.46**，独立临时 datadir，端口 13312；未连接现有 MySQL80 服务或业务库。
+- Fresh：`adcr_v42_fresh` 启动当前 jar，Flyway 成功应用 **V1–V42**（42 migrations），`flyway_schema_history` 到 v42、全部 success，Hibernate `validate` 通过并记录 `Started BackendApplication`。
+- Upgrade：`adcr_v42_upgrade` 先以 `SPRING_FLYWAY_TARGET=41`、`SPRING_JPA_HIBERNATE_DDL_AUTO=none` 到 V41；再正常启动，仅应用 **V42**，v42 `validate` 通过并启动成功。
+- Schema 核对：`validation_case_prediction` 的 `id` 自增主键、`(subject_id,artifact_sha256,snapshot_id)` 唯一键 `uq_validation_prediction_source`、subject/snapshot 外键、`(subject_id,artifact_sha256,created_at)` 索引均存在；`risk` 为 `decimal(6,5)`，`input_sha256`/`artifact_sha256` 为 `char(64)`，`created_at` 为 `timestamp(6)`。
+- 范围限制：V42 的 fresh/upgrade 已验收；V42 之后的备份恢复、生产部署与真实进程中断演练仍未执行。
 
 ## V41 增量（2026-12-03）
 
