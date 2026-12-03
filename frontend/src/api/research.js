@@ -1,7 +1,9 @@
 import request from './request.js'
 
 export const getPatientPublication = id => request.get(`/research/table-assessment-tasks/${id}/patient-publication`)
-export const publishPatientMessage = (id, message) => request.put(`/research/table-assessment-tasks/${id}/patient-publication`, { message })
+export const getPatientConclusionTemplates = () => request.get('/patient-conclusion-templates')
+export const publishPatientMessage = (id, { message, templateCode }) =>
+  request.put(`/research/table-assessment-tasks/${id}/patient-publication`, { message, templateCode })
 export const withdrawPatientMessage = id => request.delete(`/research/table-assessment-tasks/${id}/patient-publication`)
 export function importModelCsv(file, preview) {
   const body = new FormData()

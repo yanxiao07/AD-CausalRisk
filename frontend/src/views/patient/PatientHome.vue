@@ -88,26 +88,19 @@
 
     <section class="hcard hcard--research" aria-labelledby="research-title">
       <div class="hcard__heading">
-        <h2 id="research-title" class="hcard__label">评估进度</h2>
+        <h2 id="research-title" class="hcard__label">医生说明</h2>
         <span class="research-use">研究资料，仅供参考</span>
       </div>
-      <p class="hcard__status" aria-live="polite">{{ researchText }}</p>
       <div v-if="research?.publishedMessage" class="patient-message">
         <h3>医生给您的说明</h3>
         <p>{{ research.publishedMessage }}</p>
+        <p v-if="research.publishedAt" class="hcard__note">发布于 {{ formatDateTime(research.publishedAt) }}</p>
       </div>
+      <p v-else class="hcard__status" aria-live="polite">{{ researchText }}</p>
       <el-button v-if="researchState === 'degraded'" class="hcard__retry" @click="loadResearch">重新加载</el-button>
       <p v-if="research?.subjectCode" class="hcard__note">
         当前查看的档案 {{ research.alias || research.subjectCode }}（{{ research.subjectCode }}）
       </p>
-      <details class="research-notes">
-        <summary>这项评估有什么用？</summary>
-        <p class="hcard__note">这里可以查看研究评估进度和医生发给您的说明。诊断和就诊安排请向医生确认。</p>
-        <p v-if="research?.notice" class="hcard__note">{{ research.notice }}</p>
-        <ul v-if="research?.limitations?.length">
-          <li v-for="item in research.limitations" :key="item">{{ item }}</li>
-        </ul>
-      </details>
     </section>
 
     <section class="hcard hcard--services" aria-labelledby="services-title">
@@ -207,21 +200,12 @@ const followUpText = computed(() => {
   return '目前没有已安排的复诊'
 })
 
-const researchStatusText = {
-  NO_TASK: '目前还没有研究评估安排。',
-  IN_PROGRESS: '正在进行研究评估。完成后会交给医生查看。',
-  PENDING: '评估已完成，正在等医生查看。',
-  NEEDS_DATA: '还需要补充资料，请向医院确认要准备什么。',
-  REJECTED: '医生已复核。您可以向医院了解后续安排。',
-  CONFIRMED: '医生已复核本次研究验证结果。请按医生通知的安排复诊。',
-  UNAVAILABLE: '目前没有可展示的研究评估结论。您可以向医院了解后续安排。'
-}
-
 const researchText = computed(() => {
-  if (researchState.value === 'loading') return '正在读取评估进度…'
-  if (researchState.value === 'degraded') return '暂时无法读取评估进度，请稍后重试。'
+  if (researchState.value === 'loading') return '正在读取医生说明…'
+  if (researchState.value === 'degraded') return '暂时无法读取医生说明，请稍后重试。'
   if (!research.value?.subjectCode) return '您的账号还未关联个人档案。需要查看时，请联系医院核对。'
-  return researchStatusText[research.value.state] || '请向医院了解本次评估进度。'
+  if (research.value.state === 'NO_TASK') return '目前还没有研究评估结论。'
+  return '医生正在复核，暂无结论。'
 })
 
 const phoneNumber = computed(() => {

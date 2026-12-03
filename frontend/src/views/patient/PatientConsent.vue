@@ -19,7 +19,7 @@
 
       <template v-else>
         <p v-if="!consent.decided" class="hcard__note consent-pending" role="status">
-          您还没有做出选择。关闭开关后立即生效；未表态期间，科研使用仍以医院伦理与书面授权流程为准。
+          您还没有做出选择。未设置期间不会用于科研；开启对应开关并保存后才允许科研使用。关闭后立即生效。
         </p>
 
         <div class="switch-row">

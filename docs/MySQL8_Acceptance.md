@@ -1,6 +1,27 @@
 # MySQL 8 专用测试库验收
 
-本页服务历史需求 V3.2 的数据库和历史恢复验收。仓库以 MySQL 8 为目标，默认 CI 使用 H2。下列步骤只面向专用 MySQL 8 测试实例和公开构造数据；**V1–V22 fresh 迁移、V12→V22 升级、备份恢复与租约恢复演练均已在隔离实例执行**。生产部署、真实评估中途杀进程与生产备份策略仍未验收。不要使用现有业务库或将测试库地址提交进 Git。
+本页服务历史需求 V3.2 的数据库和历史恢复验收。仓库以 MySQL 8 为目标，默认 CI 使用 H2。下列步骤只面向专用 MySQL 8 测试实例和公开构造数据；**V1–V39 fresh、V37→V38 与 V38→V39 升级、备份恢复与租约恢复演练均已在隔离实例执行**。生产部署、真实评估中途杀进程与生产备份策略仍未验收。不要使用现有业务库或将测试库地址提交进 Git。
+
+**V39 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V39 fresh** 与 **V38→V39 升级**；`patient_conclusion_template`、`patient_research_publication.template_code`、模板种子与 Hibernate `validate` 均通过。上线前仍需按生产参数复跑部署与备份恢复。
+
+## V39 增量（2026-12-03）
+
+- 隔离实例：MySQL **8.0.46**，独立临时 datadir，端口 13309；未连接现有 MySQL80 服务或业务库。
+- Fresh：`adcr_v39_fresh` 启动当前 jar，Flyway 成功应用 **V1–V39**，`flyway_schema_history` 到 v39、全部 success，Hibernate `validate` 通过并记录 `Started BackendApplication`。
+- Upgrade：`adcr_v39_upgrade` 先以 `SPRING_FLYWAY_TARGET=38`、`SPRING_JPA_HIBERNATE_DDL_AUTO=none` 到 V38；再正常启动，仅应用 **V39**，v39 `validate` 通过并启动成功。
+- Schema 核对：`patient_conclusion_template(code,name,content,sort_order,active,created_at,updated_at)` 与 4 个标准模板种子存在；`patient_research_publication.template_code varchar(50) NULL` 存在。
+- 范围限制：V39 的 fresh/upgrade 已验收；V39 之后的备份恢复、生产部署与真实进程中断演练仍未执行。
+
+**V38 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V38 fresh** 与 **V37→V38 升级**；V38 的 `research_project`/`research_project_member`、旧 enrollment 回填、新增列/约束与 Hibernate `validate` 均通过。上线前仍需按生产参数复跑部署与备份恢复。
+
+## V38 增量（2026-12-03）
+
+- 隔离实例：MySQL **8.0.46**，独立临时 datadir，端口 13308；未连接现有 MySQL80 服务或业务库。
+- Fresh：`adcr_v38_fresh` 启动当前 jar，Flyway 成功应用 **V1–V38**，`flyway_schema_history` 到 v38、全部 success，Hibernate `validate` 通过并记录 `Started BackendApplication`。
+- Upgrade：`adcr_v38_upgrade` 先以 `SPRING_FLYWAY_TARGET=37`、`SPRING_JPA_HIBERNATE_DDL_AUTO=none` 到 V37；插入旧 subject/enrollment 后正常启动，仅应用 **V38**，v38 `validate` 通过并启动成功。
+- 回填核对：旧 enrollment 的 `project_code` 生成 `LEGACY-V38`、`status=REVIEW_REQUIRED` 项目；原 researcher 生成 active `RESEARCHER` 成员；原 enrollment 保持 `review_status=REVIEW_REQUIRED`，`consent_record_id` 为空，未自动转 APPROVED。
+- Schema 核对：`research_project`、`research_project_member` 及其 CHECK/FK/主键存在；`validation_cohort_enrollment` 存在 `review_status/reviewed_by/reviewed_at/review_note/consent_record_id` 与 `idx_validation_enrollment_review`。
+- 范围限制：V38 的 fresh/upgrade 已验收；V38 之后的备份恢复、生产部署与真实进程中断演练仍未执行。
 
 ## 近期增量（2026-11-20）
 

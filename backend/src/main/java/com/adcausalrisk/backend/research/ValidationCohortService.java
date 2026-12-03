@@ -29,27 +29,39 @@ class ValidationCohortService {
     private static final Set<String> OUTCOMES = Set.of("AD", "OTHER_DEMENTIA", "NO_EVENT", "UNKNOWN");
 
     /**
-     * 患者在最新一次表态中撤回「科研使用」后，这个档案不再出现在研究侧的队列与报告里。
-     * 只认最新一行：重新授权后立刻恢复，历史行不会被当成当前状态。没有记录时视为未表态，
-     * 沿用医院既有的伦理与书面授权流程。
-     *
-     * <p>拆成「条件」和「取反」两份常量，是为了让读取侧（{@link #COHORT}）与保存侧
-     * （{@link #requireResearchUseStillGranted}）用同一段 SQL 判断，不会出现一边过滤、一边放行。
+     * The single read-side authorization predicate. Every report/export/read path uses it:
+     * an enrollment must be re-approved, the project must still be active with an in-date ethics
+     * approval, the researcher must still be an active member, and the patient's latest consent
+     * row must explicitly allow research use. "No consent row" is not permission.
      */
-    private static final String RESEARCH_USE_WITHDRAWN = """
-            EXISTS (
+    private static final String AUTHORIZATION_ALLOWS = """
+            AND e.review_status='APPROVED'
+            AND EXISTS (
+                SELECT 1 FROM research_project project
+                WHERE project.project_code=e.project_code
+                  AND project.status='ACTIVE'
+                  AND project.ethics_ref IS NOT NULL
+                  AND project.approval_expires_at IS NOT NULL
+                  AND project.approval_expires_at >= CURRENT_DATE
+            )
+            AND EXISTS (
+                SELECT 1 FROM research_project_member member
+                WHERE member.project_code=e.project_code
+                  AND member.user_id=e.researcher_id
+                  AND member.active=TRUE
+            )
+            AND EXISTS (
                 SELECT 1 FROM patient_consent_record consent
-                WHERE consent.subject_id=s.id AND consent.research_use=FALSE
+                WHERE consent.subject_id=s.id AND consent.research_use=TRUE
                   AND consent.id=(SELECT latest.id FROM patient_consent_record latest
                                   WHERE latest.subject_id=s.id
                                   ORDER BY latest.recorded_at DESC, latest.id DESC LIMIT 1)
             )
             """;
-    private static final String CONSENT_ALLOWS_RESEARCH = "AND NOT " + RESEARCH_USE_WITHDRAWN;
     private static final String COHORT = """
             FROM validation_cohort_enrollment e JOIN subject s ON e.subject_id=s.id
             WHERE e.researcher_id=? AND s.data_version LIKE 'care-%'
-            """ + CONSENT_ALLOWS_RESEARCH;
+            """ + AUTHORIZATION_ALLOWS;
     private static final String CASE_SOURCE = """
             FROM validation_cohort_enrollment e
             JOIN subject s ON s.id=e.subject_id
@@ -61,7 +73,7 @@ class ValidationCohortService {
                 WHERE first_snapshot.subject_id=s.id AND first_snapshot.doctor_handoff=TRUE)
             LEFT JOIN research_table_snapshot ss ON ss.id=t.snapshot_id
             WHERE e.researcher_id=? AND s.data_version LIKE 'care-%'
-            """ + CONSENT_ALLOWS_RESEARCH;
+            """ + AUTHORIZATION_ALLOWS;
     private static final String CASES = """
             SELECT e.id,e.project_code,t.status,t.result_json,ss.request_json,ss.model_json,
                 ss.input_sha256,f.outcome,f.observed_date
@@ -72,6 +84,7 @@ class ValidationCohortService {
     private final Clock clock;
     private final AuditService audit;
     private final PatientConsentService consents;
+    private final ResearchProjectService projects;
 
     /**
      * 复核用的独立读事务。见 {@link #latestResearchUse(Long)}：报告事务可能早已建立
@@ -80,12 +93,14 @@ class ValidationCohortService {
     private final TransactionTemplate freshRead;
 
     ValidationCohortService(JdbcTemplate jdbc, ObjectMapper json, Clock clock, AuditService audit,
-                            PatientConsentService consents, PlatformTransactionManager transactions) {
+                            PatientConsentService consents, ResearchProjectService projects,
+                            PlatformTransactionManager transactions) {
         this.jdbc = jdbc;
         this.json = json;
         this.clock = clock;
         this.audit = audit;
         this.consents = consents;
+        this.projects = projects;
         this.freshRead = new TransactionTemplate(transactions);
         this.freshRead.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.freshRead.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -141,10 +156,9 @@ class ValidationCohortService {
 
     Set<String> lockProjectGrants(AppUserPrincipal actor, String project) {
         requireRole(actor, "RESEARCHER");
-        return new HashSet<>(jdbc.queryForList("""
-                SELECT id FROM validation_cohort_enrollment
-                WHERE researcher_id=? AND project_code=? ORDER BY id FOR UPDATE
-                """, String.class, actor.userId(), project));
+        return new HashSet<>(jdbc.queryForList("SELECT e.id " + COHORT
+                + " AND e.project_code=? ORDER BY e.id FOR UPDATE",
+                String.class, actor.userId(), project));
     }
 
     /**
@@ -168,13 +182,13 @@ class ValidationCohortService {
         List<Long> withdrawn = freshRead.execute(status -> {
             List<Long> hit = new ArrayList<>();
             for (Long subjectId : subjectIds) {
-                if (Boolean.FALSE.equals(latestResearchUse(subjectId))) hit.add(subjectId);
+                if (!Boolean.TRUE.equals(latestResearchUse(subjectId))) hit.add(subjectId);
             }
             return hit;
         });
         if (withdrawn != null && !withdrawn.isEmpty()) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED,
-                    "患者已撤回科研使用授权，不能保存包含该档案的验证报告");
+                    "患者没有明确科研使用授权或已撤回科研使用授权，不能保存包含该档案的验证报告");
         }
     }
 
@@ -188,7 +202,7 @@ class ValidationCohortService {
      * <p>读完之后也不会再有撤回插进来：调用方已经持有这些档案的 {@code subject} 行锁，
      * 而撤回路径（{@link PatientConsentService#saveConsent}）写表态前必须先拿同一行锁。
      *
-     * <p>判断口径与 {@link #RESEARCH_USE_WITHDRAWN} 一致：只看最新一行，未表态（查不到行）放行。
+     * <p>判断口径与 {@link #AUTHORIZATION_ALLOWS} 一致：只看最新一行，未表态（查不到行）不放行。
      */
     private Boolean latestResearchUse(Long subjectId) {
         List<Boolean> rows = jdbc.queryForList("""
@@ -218,7 +232,10 @@ class ValidationCohortService {
     public void grant(AppUserPrincipal actor, Grant request) {
         requireRole(actor, "ADMIN");
         var target = target(request, true);
-        requireResearchUse(target.subjectId(), "新增验证队列授权");
+        var eligibility = projects.eligibility(target.project(), target.subjectId(), target.researcherId());
+        if (!eligibility.eligible()) {
+            throw invalid("不能登记该验证授权：" + eligibility.reason());
+        }
         String reference = required(request.authorizationRef(), 150);
         var existing = jdbc.queryForList("""
                 SELECT id FROM validation_cohort_enrollment WHERE project_code=? AND subject_id=? AND researcher_id=?
@@ -226,14 +243,19 @@ class ValidationCohortService {
         if (existing.isEmpty()) {
             jdbc.update("""
                     INSERT INTO validation_cohort_enrollment
-                        (id,project_code,subject_id,researcher_id,authorization_ref,granted_by,granted_at)
-                    VALUES (?,?,?,?,?,?,?)
+                        (id,project_code,subject_id,researcher_id,authorization_ref,granted_by,granted_at,
+                         review_status,reviewed_by,reviewed_at,consent_record_id)
+                    VALUES (?,?,?,?,?,?,?, 'APPROVED', ?, ?, ?)
                     """, UUID.randomUUID().toString(), target.project(), target.subjectId(), target.researcherId(),
-                    reference, actor.userId(), now());
+                    reference, actor.userId(), now(), actor.userId(), now(), eligibility.consentRecordId());
         } else {
             jdbc.update("""
-                    UPDATE validation_cohort_enrollment SET authorization_ref=?,granted_by=? WHERE id=?
-                    """, reference, actor.userId(), existing.getFirst());
+                    UPDATE validation_cohort_enrollment
+                    SET authorization_ref=?,granted_by=?,review_status='APPROVED',reviewed_by=?,
+                        reviewed_at=?,review_note=NULL,consent_record_id=?
+                    WHERE id=?
+                    """, reference, actor.userId(), actor.userId(), now(), eligibility.consentRecordId(),
+                    existing.getFirst());
         }
         audit.recordQuietly(actor.userId(), "VALIDATION_COHORT_GRANTED", auditTarget(target));
     }
@@ -319,13 +341,15 @@ class ValidationCohortService {
     }
 
     /**
-     * 患者明确关闭「科研使用」后不再新增队列授权、不再录入科研随访，读取侧由
-     * CONSENT_ALLOWS_RESEARCH 一并过滤。未表态时放行，保持医院既有授权流程不变；
+     * 科研使用必须有患者最新一次明确允许。未表态不再视为放行——没有记录就无法证明授权存在；
      * 已经入组的记录保留，退出由管理员显式撤销。
      */
     private void requireResearchUse(long subjectId, String action) {
         var consent = consents.decisionOf(subjectId);
-        if (consent.decided() && !consent.researchUse()) {
+        if (!consent.decided()) {
+            throw invalid("缺少患者明确允许科研使用的最新授权，不能" + action);
+        }
+        if (!consent.researchUse()) {
             throw invalid("患者已于 " + consent.recordedAt() + " 撤回科研使用授权，不能" + action);
         }
     }
@@ -336,7 +360,12 @@ class ValidationCohortService {
      */
     private void requireResearchUseForRead(long subjectId) {
         var consent = consents.decisionOf(subjectId);
-        if (consent.decided() && !consent.researchUse()) {
+        if (!consent.decided()) {
+            throw new BusinessException(
+                    ErrorCode.ACCESS_DENIED,
+                    "缺少患者明确允许科研使用的最新授权，不能读取科研随访记录");
+        }
+        if (!consent.researchUse()) {
             throw new BusinessException(
                     ErrorCode.ACCESS_DENIED,
                     "患者已于 " + consent.recordedAt() + " 撤回科研使用授权，不能读取科研随访记录");
@@ -346,7 +375,10 @@ class ValidationCohortService {
     /** 患者明确关闭「随访联系」后不再录入科研随访；临床复诊走 follow-up 模块，不受此开关影响。 */
     private void requireFollowUpContact(long subjectId) {
         var consent = consents.decisionOf(subjectId);
-        if (consent.decided() && !consent.followUpContact()) {
+        if (!consent.decided()) {
+            throw invalid("缺少患者明确允许随访联系的最新授权，不能录入科研随访记录");
+        }
+        if (!consent.followUpContact()) {
             throw invalid("患者已于 " + consent.recordedAt() + " 撤回随访联系授权，不能录入科研随访记录");
         }
     }

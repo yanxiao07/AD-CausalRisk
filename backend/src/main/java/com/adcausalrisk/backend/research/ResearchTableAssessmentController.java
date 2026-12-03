@@ -267,7 +267,7 @@ public class ResearchTableAssessmentController {
                 (AppUserPrincipal) auth.getPrincipal()));
     }
 
-    record PublicationRequest(String message) {}
+    record PublicationRequest(String templateCode, String message) {}
 
     @GetMapping("/{id}/patient-publication")
     public Envelope<?> patientPublication(@PathVariable long id, Authentication auth) {
@@ -276,7 +276,8 @@ public class ResearchTableAssessmentController {
 
     @PutMapping("/{id}/patient-publication")
     public Envelope<?> publishToPatient(@PathVariable long id, @RequestBody PublicationRequest request, Authentication auth) {
-        return Envelope.success(service.changePublication(id, request.message(), true, (AppUserPrincipal) auth.getPrincipal()));
+        return Envelope.success(service.changePublication(id, request.templateCode(), request.message(), true,
+                (AppUserPrincipal) auth.getPrincipal()));
     }
 
     @DeleteMapping("/{id}/patient-publication")

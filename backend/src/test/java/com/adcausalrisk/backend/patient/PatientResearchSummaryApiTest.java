@@ -125,36 +125,43 @@ class PatientResearchSummaryApiTest {
         JsonNode data = body.get("data");
 
         assertThat(data.get("state").asText()).isEqualTo("CONFIRMED");
-        assertThat(data.get("summary").asText()).contains("医生已完成复核").doesNotContain("偏高");
         assertThat(data.path("publishedMessage").isNull()).isTrue();
-        assertThat(data.get("notice").asText()).contains("研究验证用途").contains("非临床诊断");
-        assertThat(data.get("researchUseOnly").asBoolean()).isTrue();
+        assertThat(data.path("publishedAt").isNull()).isTrue();
         assertThat(body.toString())
                 .doesNotContain("0.31", "0.12", "adCif", "otherDementiaCif", "weights", "graph",
-                        "resultJson", "logistic");
+                        "resultJson", "logistic", "summary", "notice", "limitations");
         jdbc.update("INSERT INTO subject_permission(subject_id,user_id,permission_type) VALUES(?,?,'MANAGE')",
                 subjectId, doctorId);
         long id = jdbc.queryForObject("SELECT id FROM research_table_task WHERE snapshot_id=?", Long.class, snapshotId);
         String publication = "/api/research/table-assessment-tasks/" + id + "/patient-publication";
         String message = "复诊时请带上已经保存的检查记录。";
-        String payload = objectMapper.writeValueAsString(Map.of("message", message));
+        String payload = objectMapper.writeValueAsString(
+                Map.of("message", message, "templateCode", "GENERAL_REVIEW"));
         mockMvc.perform(put(publication).session(patient).contentType(MediaType.APPLICATION_JSON).content(payload))
                 .andExpect(status().isForbidden());
         MockHttpSession doctor = login("doctor");
-        assertThat(bodyOf(put(publication).contentType(MediaType.APPLICATION_JSON).content(payload), doctor)
-                .at("/data/published").asBoolean()).isTrue();
-        assertThat(bodyOf(get("/api/patients/me/research-summary"), patient).at("/data/publishedMessage").asText())
-                .isEqualTo(message);
+        JsonNode published = bodyOf(put(publication).contentType(MediaType.APPLICATION_JSON).content(payload), doctor)
+                .get("data");
+        assertThat(published.get("published").asBoolean()).isTrue();
+        assertThat(published.get("templateCode").asText()).isEqualTo("GENERAL_REVIEW");
+        assertThat(published.get("publishedAt").isNull()).isFalse();
+        assertThat(jdbc.queryForObject(
+                "SELECT template_code FROM patient_research_publication WHERE task_id=? ORDER BY id DESC LIMIT 1",
+                String.class, id)).isEqualTo("GENERAL_REVIEW");
+        JsonNode publishedSummary = bodyOf(get("/api/patients/me/research-summary"), patient).get("data");
+        assertThat(publishedSummary.get("publishedMessage").asText()).isEqualTo(message);
+        assertThat(publishedSummary.get("publishedAt").isNull()).isFalse();
         assertThat(bodyOf(delete(publication), doctor).at("/data/published").asBoolean()).isFalse();
         var withdrawn = bodyOf(get("/api/patients/me/research-summary"), patient);
         assertThat(withdrawn.at("/data/publishedMessage").isNull()).isTrue();
+        assertThat(withdrawn.at("/data/publishedAt").isNull()).isTrue();
         assertThat(withdrawn.at("/data/state").asText()).isEqualTo("CONFIRMED");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM patient_research_publication WHERE task_id=?",
                 Integer.class, id)).isEqualTo(2);
     }
 
     @Test
-    void confirmedButNonPredictiveResultKeepsReviewedStateAndLimitation() throws Exception {
+    void confirmedButNonPredictiveResultKeepsReviewedStateWithoutExposingABand() throws Exception {
         insertTask(
                 "CONFIRMED",
                 """
@@ -168,11 +175,9 @@ class PatientResearchSummaryApiTest {
         JsonNode data = body.get("data");
 
         assertThat(data.get("state").asText()).isEqualTo("CONFIRMED");
-        assertThat(data.get("summary").asText())
-                .contains("医生已完成复核")
-                .doesNotContain("偏高");
-        assertThat(data.get("notice").asText()).contains("研究验证用途").contains("非临床诊断");
-        assertThat(body.toString()).doesNotContain("0.31", "0.12", "adCif", "otherDementiaCif");
+        assertThat(data.path("publishedMessage").isNull()).isTrue();
+        assertThat(body.toString()).doesNotContain(
+                "0.31", "0.12", "adCif", "otherDementiaCif", "LOW", "MEDIUM", "HIGH");
     }
 
     @Test
@@ -189,7 +194,7 @@ class PatientResearchSummaryApiTest {
         JsonNode data = body.get("data");
 
         assertThat(data.get("state").asText()).isEqualTo("PENDING");
-        assertThat(data.get("summary").asText()).contains("等待医生复核");
+        assertThat(data.path("publishedMessage").isNull()).isTrue();
         assertThat(body.toString()).doesNotContain("0.31", "0.12", "adCif", "otherDementiaCif");
     }
 
@@ -215,7 +220,7 @@ class PatientResearchSummaryApiTest {
         JsonNode body = bodyOf(get("/api/patients/me/research-summary"), patient);
 
         assertThat(body.get("data").get("state").asText()).isEqualTo("NO_TASK");
-        assertThat(body.get("data").get("summary").asText()).contains("目前还没有");
+        assertThat(body.get("data").path("publishedMessage").isNull()).isTrue();
     }
 
     @Test
@@ -229,6 +234,33 @@ class PatientResearchSummaryApiTest {
         JsonNode body = bodyOf(get("/api/patients/me/research-summary"), login("patient"));
         assertThat(body.at("/data/state").asText()).isEqualTo("NO_TASK");
         assertThat(body.toString()).doesNotContain("adCif24m", "0.31");
+    }
+
+    @Test
+    void doctorTemplatesAreDoctorOnlyAndUnknownTemplateIsRejected() throws Exception {
+        insertTask("CONFIRMED", """
+                {"prediction":{"adCif24m":0.31},"clinicalUse":false}
+                """);
+        MockHttpSession doctor = login("doctor");
+        jdbc.update("INSERT INTO subject_permission(subject_id,user_id,permission_type) VALUES(?,?,'MANAGE')",
+                subjectId, doctorId);
+
+        JsonNode templates = bodyOf(get("/api/patient-conclusion-templates"), doctor).get("data");
+        assertThat(templates.isArray()).isTrue();
+        assertThat(templates.size()).isGreaterThanOrEqualTo(4);
+        assertThat(templates.get(0).get("code").isTextual()).isTrue();
+        assertThat(templates.get(0).get("content").isTextual()).isTrue();
+        mockMvc.perform(get("/api/patient-conclusion-templates").session(login("patient")))
+                .andExpect(status().isForbidden());
+
+        long id = jdbc.queryForObject(
+                "SELECT id FROM research_table_task WHERE snapshot_id=?", Long.class, snapshotId);
+        String publication = "/api/research/table-assessment-tasks/" + id + "/patient-publication";
+        String payload = objectMapper.writeValueAsString(
+                Map.of("message", "医生补充说明", "templateCode", "NOT_A_TEMPLATE"));
+        mockMvc.perform(put(publication).session(doctor)
+                        .contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

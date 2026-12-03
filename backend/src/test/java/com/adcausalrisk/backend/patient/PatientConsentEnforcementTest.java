@@ -36,8 +36,8 @@ import java.util.Map;
  *
  * <p>覆盖四件事：撤回科研使用后管理员不能再新增验证队列授权、研究侧读不到该档案；
  * 科研随访同时受「科研使用」与「随访联系」约束，只关闭其中一个也不能写入或读取结局；
- * 临床复诊属于诊疗需要，两个开关都关闭也不受影响。同时保留「从未表态」的兼容路径：
- * 没有记录时仍然沿用医院既有的伦理与书面授权流程，不能静默阻断。
+ * 临床复诊属于诊疗需要，两个开关都关闭也不受影响。科研授权必须由患者明确允许：
+ * 没有记录时不能新增科研授权，不能再拿医院书面流程代替患者本人的科研同意。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -59,6 +59,8 @@ class PatientConsentEnforcementTest {
     private Long subjectId;
     private Long patientId;
     private Long doctorId;
+    private Long researcherId;
+    private Long adminId;
     private Long auditIdFloor;
     private List<Map<String, Object>> patientPermissions;
 
@@ -76,6 +78,25 @@ class PatientConsentEnforcementTest {
         subjectId = subject.getId();
         patientId = jdbc.queryForObject("SELECT id FROM sys_user WHERE username = 'patient'", Long.class);
         doctorId = jdbc.queryForObject("SELECT id FROM sys_user WHERE username = 'doctor'", Long.class);
+        researcherId = jdbc.queryForObject("SELECT id FROM sys_user WHERE username = 'researcher'", Long.class);
+        adminId = jdbc.queryForObject("SELECT id FROM sys_user WHERE username = 'admin'", Long.class);
+        jdbc.update("""
+                INSERT INTO research_project
+                    (project_code,name,status,ethics_ref,approval_expires_at,created_by,created_at,updated_at)
+                VALUES (?,?,'ACTIVE','ETHICS-2026-001',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                """, PROJECT, "Consent enforcement test project", LocalDate.now().plusYears(1), adminId);
+        jdbc.update("""
+                INSERT INTO research_project_member
+                    (project_code,user_id,member_role,active,added_by,added_at)
+                VALUES (?,?, 'RESEARCHER', TRUE, ?, CURRENT_TIMESTAMP)
+                """, PROJECT, researcherId, adminId);
+        String digest = "a".repeat(64);
+        jdbc.update("""
+                INSERT INTO research_table_snapshot
+                    (subject_id,authorized_user_id,request_json,wire_sha256,request_sha256,model_json,
+                     data_scope,input_sha256,context_sha256,doctor_handoff)
+                VALUES (?,?,'{}',?,?,'{}','CONSTRUCTED_VALIDATION',?,?,TRUE)
+                """, subjectId, doctorId, digest, digest, digest, digest);
         patientPermissions =
                 jdbc.queryForList(
                         "SELECT subject_id, permission_type FROM subject_permission WHERE user_id = ?",
@@ -101,6 +122,9 @@ class PatientConsentEnforcementTest {
                 + " (SELECT id FROM follow_up_plan WHERE subject_id = ?)", subjectId);
         jdbc.update("DELETE FROM follow_up_plan WHERE subject_id = ?", subjectId);
         jdbc.update("DELETE FROM patient_consent_record WHERE subject_id = ?", subjectId);
+        jdbc.update("DELETE FROM research_table_snapshot WHERE subject_id = ?", subjectId);
+        jdbc.update("DELETE FROM research_project_member WHERE project_code = ?", PROJECT);
+        jdbc.update("DELETE FROM research_project WHERE project_code = ?", PROJECT);
         jdbc.update("DELETE FROM subject_permission WHERE subject_id = ?", subjectId);
         jdbc.update("DELETE FROM subject WHERE id = ?", subjectId);
         jdbc.update("DELETE FROM audit_log WHERE id > ?", auditIdFloor);
@@ -114,9 +138,22 @@ class PatientConsentEnforcementTest {
         }
     }
 
-    /** 从未表态不等于拒绝：没有记录时管理员仍可按医院书面授权流程登记。 */
+    /** 科研使用必须有患者明确允许；没有记录不能再用医院书面流程代替。 */
     @Test
-    void undecidedPatientKeepsExistingGrantFlow() throws Exception {
+    void undecidedPatientCannotBeGranted() throws Exception {
+        grantAsAdmin().andExpect(status().isBadRequest());
+        assertThat(
+                        jdbc.queryForObject(
+                                "SELECT COUNT(*) FROM validation_cohort_enrollment WHERE subject_id = ?",
+                                Integer.class,
+                                subjectId))
+                .isZero();
+    }
+
+    /** 患者明确允许科研使用后，管理员才能登记队列；科研随访仍需单独的随访联系授权。 */
+    @Test
+    void explicitPatientConsentAllowsGrant() throws Exception {
+        saveConsent(login("patient"), true, true).andExpect(status().isOk());
         grantAsAdmin().andExpect(status().isOk());
         assertThat(
                         jdbc.queryForObject(
@@ -131,6 +168,7 @@ class PatientConsentEnforcementTest {
     void withdrawnResearchUseBlocksNewGrantAndHidesExistingEnrollment() throws Exception {
         MockHttpSession patient = login("patient");
         MockHttpSession researcher = login("researcher");
+        saveConsent(patient, true, true).andExpect(status().isOk());
         grantAsAdmin().andExpect(status().isOk());
         assertThat(cohortTotal(researcher)).as("授权期内可读").isEqualTo(1);
 
@@ -156,8 +194,8 @@ class PatientConsentEnforcementTest {
                                 "SELECT COUNT(*) FROM patient_consent_record WHERE subject_id = ?",
                                 Integer.class,
                                 subjectId))
-                .as("撤回与恢复各留一行，历史可追溯")
-                .isEqualTo(2);
+                .as("显式同意、撤回与恢复各留一行，历史可追溯")
+                .isEqualTo(3);
     }
 
     /** 撤回随访联系后不能录入科研随访；重新开启后恢复。 */

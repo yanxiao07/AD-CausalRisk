@@ -72,7 +72,7 @@ class ResearchTableAssessmentService {
                 String reviewStatus, Long reviewedBy, Instant reviewedAt, String reviewComment) {}
 
     record ReviewQueue(List<Task> items, long total, int page, int pageSize) {}
-    record PatientPublication(boolean published, String message) {}
+    record PatientPublication(boolean published, String message, String templateCode, Instant publishedAt) {}
     record SnapshotOption(long snapshotId, Long taskId, String hostSyncStatus,
                           boolean compatible, String compatibilityMessage, String modelKey, String dataScope) {}
     record Registration(long snapshotId, String hostSyncStatus) {}
@@ -119,6 +119,7 @@ class ResearchTableAssessmentService {
     private final ResearchTaskLease lease;
     private final QualityCheckService qualityChecks;
     private final CurrentArchiveQuality archiveQuality;
+    private final PatientConclusionTemplateService conclusionTemplates;
     private final AuditService audit;
     private final Clock clock;
     @Value("${research.table.test-fixtures-enabled:false}")
@@ -132,7 +133,8 @@ class ResearchTableAssessmentService {
             ResearchTableProtocol protocol, ResearchModelIdentity modelIdentity,
             ResearchTaskLease lease, QualityCheckService qualityChecks, AuditService audit, Clock clock,
             ControlledResearchCompletion controlledCompletion,
-            CurrentArchiveQuality archiveQuality) {
+            CurrentArchiveQuality archiveQuality,
+            PatientConclusionTemplateService conclusionTemplates) {
         this.jdbc = jdbc;
         transaction = new TransactionTemplate(manager);
         this.idempotency = idempotency;
@@ -145,6 +147,7 @@ class ResearchTableAssessmentService {
         this.lease = lease;
         this.qualityChecks = qualityChecks;
         this.archiveQuality = archiveQuality;
+        this.conclusionTemplates = conclusionTemplates;
         this.audit = audit;
         this.clock = clock;
     }
@@ -1427,9 +1430,18 @@ class ResearchTableAssessmentService {
     }
 
     PatientPublication changePublication(long id, String message, boolean publish, AppUserPrincipal actor) {
+        return changePublication(id, null, message, publish, actor);
+    }
+
+    PatientPublication changePublication(long id, String templateCode, String message, boolean publish,
+            AppUserPrincipal actor) {
         String text = message == null ? "" : message.strip();
         if (publish && (text.isEmpty() || text.length() > 1000)) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "患者说明须填写 1 至 1000 个字符");
+        }
+        String code = templateCode == null ? null : templateCode.strip();
+        if (publish) {
+            conclusionTemplates.requireActive(code);
         }
         return transaction.execute(ignored -> {
             requireReviewRole(actor);
@@ -1439,15 +1451,23 @@ class ResearchTableAssessmentService {
                 throw new BusinessException(ErrorCode.TASK_STATE_CONFLICT, "请先确认本次医生复核");
             }
             var previous = lastPublication(id);
-            var next = new PatientPublication(publish, publish ? text : null);
-            if (!previous.equals(next)) {
-                jdbc.update("""
-                        INSERT INTO patient_research_publication(task_id,actor_id,action,message,recorded_at)
-                        VALUES(?,?,?,?,CURRENT_TIMESTAMP)
-                        """, id, actor.userId(), publish ? "PUBLISHED" : "WITHDRAWN", next.message());
-                audit.recordQuietly(actor.userId(), publish ? "PATIENT_SUMMARY_PUBLISHED" : "PATIENT_SUMMARY_WITHDRAWN",
-                        "taskId=" + id);
+            String nextCode = publish ? code : null;
+            String nextMessage = publish ? text : null;
+            boolean unchanged = previous.published() == publish
+                    && java.util.Objects.equals(previous.message(), nextMessage)
+                    && java.util.Objects.equals(previous.templateCode(), nextCode);
+            if (unchanged) {
+                return previous;
             }
+            var next = new PatientPublication(publish, nextMessage, nextCode,
+                    publish ? clock.instant() : null);
+            jdbc.update("""
+                    INSERT INTO patient_research_publication(task_id,actor_id,action,message,template_code,recorded_at)
+                    VALUES(?,?,?,?,?,?)
+                    """, id, actor.userId(), publish ? "PUBLISHED" : "WITHDRAWN", next.message(),
+                    next.templateCode(), Timestamp.from(clock.instant()));
+            audit.recordQuietly(actor.userId(), publish ? "PATIENT_SUMMARY_PUBLISHED" : "PATIENT_SUMMARY_WITHDRAWN",
+                    "taskId=" + id + (next.templateCode() == null ? "" : " template=" + next.templateCode()));
             return next;
         });
     }
@@ -1463,9 +1483,15 @@ class ResearchTableAssessmentService {
 
     private PatientPublication lastPublication(long id) {
         return jdbc.query("""
-                SELECT action,message FROM patient_research_publication WHERE task_id=? ORDER BY id DESC LIMIT 1
-                """, (row, index) -> new PatientPublication("PUBLISHED".equals(row.getString(1)), row.getString(2)), id)
-                .stream().findFirst().orElseGet(() -> new PatientPublication(false, null));
+                SELECT action,message,template_code,recorded_at FROM patient_research_publication
+                WHERE task_id=? ORDER BY id DESC LIMIT 1
+                """, (row, index) -> new PatientPublication(
+                        "PUBLISHED".equals(row.getString(1)),
+                        row.getString(2),
+                        row.getString(3),
+                        "PUBLISHED".equals(row.getString(1)) && row.getTimestamp(4) != null
+                                ? row.getTimestamp(4).toInstant() : null), id)
+                .stream().findFirst().orElseGet(() -> new PatientPublication(false, null, null, null));
     }
 
     /** Research results that belong to one subject, readable by the treating doctor as well. */

@@ -77,6 +77,11 @@ class ValidationReportConsentGuardTest {
         patientId = jdbc.queryForObject("SELECT id FROM sys_user WHERE username = 'patient'", Long.class);
         researcherId = jdbc.queryForObject("SELECT id FROM sys_user WHERE username = 'researcher'", Long.class);
         adminId = jdbc.queryForObject("SELECT id FROM sys_user WHERE username = 'admin'", Long.class);
+        jdbc.update("""
+                INSERT INTO research_project
+                    (project_code,name,status,ethics_ref,approval_expires_at,created_by,created_at,updated_at)
+                VALUES (?,?,'ACTIVE','ETHICS-2026-001',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                """, PROJECT, "Report guard project", java.time.LocalDate.now().plusYears(1), adminId);
         enrollmentId = UUID.randomUUID().toString();
         jdbc.update(
                 "INSERT INTO validation_cohort_enrollment"
@@ -89,12 +94,15 @@ class ValidationReportConsentGuardTest {
                 "ETHICS-2026-001",
                 adminId,
                 Timestamp.from(Instant.now()));
+        recordConsent(true, Instant.now().minusSeconds(3600));
     }
 
     @AfterEach
     void cleanUp() {
         jdbc.update("DELETE FROM validation_cohort_enrollment WHERE subject_id = ?", subjectId);
         jdbc.update("DELETE FROM patient_consent_record WHERE subject_id = ?", subjectId);
+        jdbc.update("DELETE FROM research_project_member WHERE project_code = ?", PROJECT);
+        jdbc.update("DELETE FROM research_project WHERE project_code = ?", PROJECT);
         jdbc.update("DELETE FROM subject_permission WHERE subject_id = ?", subjectId);
         jdbc.update("DELETE FROM subject WHERE id = ?", subjectId);
     }
@@ -169,10 +177,15 @@ class ValidationReportConsentGuardTest {
         cohort.requireResearchUseStillGranted(List.of(enrollmentId));
     }
 
-    /** 从未表态沿用医院既有的伦理与书面授权流程，不能被静默阻断。 */
+    /** 科研使用必须有患者明确允许；没有记录不能沿用医院书面流程。 */
     @Test
-    void undecidedPatientKeepsTheExistingFlow() {
-        cohort.requireResearchUseStillGranted(List.of(enrollmentId));
+    void undecidedPatientIsRefused() {
+        jdbc.update("DELETE FROM patient_consent_record WHERE subject_id = ?", subjectId);
+        assertThatThrownBy(() -> cohort.requireResearchUseStillGranted(List.of(enrollmentId)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("没有明确科研使用授权")
+                .satisfies(error -> assertThat(((BusinessException) error).errorCode())
+                        .isEqualTo(ErrorCode.ACCESS_DENIED));
     }
 
     /** 与本次报告无关的入组记录不受影响：只核对本次报告选中的病例。 */
