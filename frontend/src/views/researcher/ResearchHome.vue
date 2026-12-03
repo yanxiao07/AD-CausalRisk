@@ -7,6 +7,7 @@
     >
       <template #extra>
         <el-button type="primary" @click="router.push({ name: 'ResearchEvidence' })">模型验证与更新</el-button>
+        <el-button @click="router.push({ name: 'ResearchCohorts' })">项目队列</el-button>
         <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
       </template>
     </PageHeader>

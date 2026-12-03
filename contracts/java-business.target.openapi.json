@@ -14930,6 +14930,722 @@
           }
         }
       }
+    },
+    "/api/research/projects": {
+      "get": {
+        "summary": "List research projects visible to the researcher",
+        "operationId": "getResearchCohortProjects",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchCohortProject"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/research/projects/{projectCode}/cohorts": {
+      "get": {
+        "summary": "List saved cohort versions",
+        "operationId": "listResearchCohorts",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchCohortVersion"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create a draft cohort version",
+        "operationId": "createResearchCohortDraft",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchCohortDraftRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchCohortVersion"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/research/projects/{projectCode}/cohorts/preview": {
+      "post": {
+        "summary": "Preview the case count for cohort criteria",
+        "operationId": "previewResearchCohort",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchCohortDraftRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchCohortPreview"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/research/projects/{projectCode}/cohorts/{cohortId}": {
+      "put": {
+        "summary": "Update a draft cohort version",
+        "operationId": "updateResearchCohortDraft",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchCohortDraftRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchCohortVersion"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cohortId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/research/projects/{projectCode}/cohorts/{cohortId}/freeze": {
+      "post": {
+        "summary": "Freeze a draft cohort version",
+        "operationId": "freezeResearchCohort",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchCohortVersion"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cohortId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/research/projects/{projectCode}/completeness": {
+      "get": {
+        "summary": "Outcome completeness for a frozen cohort version",
+        "operationId": "getResearchCohortCompleteness",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchCohortCompleteness"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cohortId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -20803,6 +21519,260 @@
           "rows",
           "createdAt"
         ]
+      },
+      "ResearchCohortCriteria": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "minAdRisk": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxAdRisk": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "includeStatuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "excludeStatuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "includeOutcomes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "excludeOutcomes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "followUpDueOnly": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResearchCohortDraftRequest": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "criteria": {
+            "$ref": "#/components/schemas/ResearchCohortCriteria"
+          }
+        },
+        "required": [
+          "name",
+          "criteria"
+        ]
+      },
+      "ResearchCohortProject": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "projectCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "approvalExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "approvedEnrollments": {
+            "type": "integer"
+          }
+        }
+      },
+      "ResearchCohortPreviewCase": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "caseCode": {
+            "type": "string"
+          },
+          "predictionStatus": {
+            "type": "string"
+          },
+          "outcome24m": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "indexDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "followUpDue": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResearchCohortPreview": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "projectCode": {
+            "type": "string"
+          },
+          "projectName": {
+            "type": "string"
+          },
+          "caseCount": {
+            "type": "integer"
+          },
+          "knownOutcomeCount": {
+            "type": "integer"
+          },
+          "unknownCount": {
+            "type": "integer"
+          },
+          "followUpDueCount": {
+            "type": "integer"
+          },
+          "criteria": {
+            "$ref": "#/components/schemas/ResearchCohortCriteria"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResearchCohortPreviewCase"
+            }
+          }
+        }
+      },
+      "ResearchCohortVersion": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "projectCode": {
+            "type": "string"
+          },
+          "versionNo": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "criteria": {
+            "$ref": "#/components/schemas/ResearchCohortCriteria"
+          },
+          "previewCaseCount": {
+            "type": "integer"
+          },
+          "frozenCaseCount": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "createdBy": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "frozenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "ResearchCohortCompletenessCase": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "caseCode": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "followUpDue": {
+            "type": "boolean"
+          },
+          "lossReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ResearchCohortCompleteness": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "projectCode": {
+            "type": "string"
+          },
+          "cohortId": {
+            "type": "string"
+          },
+          "cohortVersion": {
+            "type": "integer"
+          },
+          "eligible": {
+            "type": "integer"
+          },
+          "knownOutcome": {
+            "type": "integer"
+          },
+          "unknown": {
+            "type": "integer"
+          },
+          "followUpDue": {
+            "type": "integer"
+          },
+          "lostByReason": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResearchCohortCompletenessCase"
+            }
+          }
+        }
       }
     },
     "securitySchemes": {

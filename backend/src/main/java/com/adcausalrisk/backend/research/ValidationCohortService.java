@@ -27,6 +27,8 @@ class ValidationCohortService {
     private static final List<String> INPUTS = List.of("age_years", "education_years", "mmse", "cdr_sb",
             "cdr_global", "adas__total13", "faq__faqtotal");
     private static final Set<String> OUTCOMES = Set.of("AD", "OTHER_DEMENTIA", "NO_EVENT", "UNKNOWN");
+    private static final Set<String> LOSS_REASONS = Set.of("LOST_TO_FOLLOW_UP", "WITHDREW",
+            "REFUSED", "TRANSFERRED", "DECEASED", "OTHER");
 
     /**
      * The single read-side authorization predicate. Every report/export/read path uses it:
@@ -107,7 +109,12 @@ class ValidationCohortService {
     }
 
     record Grant(String project, String subjectCode, String researcher, String authorizationRef) {}
-    record FollowUp(String outcome, LocalDate observedDate, String sourceRef) {}
+    record FollowUp(String outcome, LocalDate observedDate, String sourceRef,
+                    String lossReason, LocalDate lastConfirmedDate) {
+        FollowUp(String outcome, LocalDate observedDate, String sourceRef) {
+            this(outcome, observedDate, sourceRef, null, null);
+        }
+    }
     record Case(String caseCode, String project, String predictionStatus, LocalDate indexDate,
                 LocalDate horizonDate, BigDecimal adRisk, String model, String artifactSha256,
                 Boolean clinicalUse, String inputSha256, Map<String, BigDecimal> inputs,
@@ -274,8 +281,10 @@ class ValidationCohortService {
         requireDoctor(actor, subjectId, false);
         requireResearchUseForRead(subjectId);
         return jdbc.query("""
-                SELECT outcome,observed_date,source_ref FROM validation_follow_up WHERE subject_id=?
-                """, (row, ignored) -> new FollowUp(row.getString(1), date(row, 2), row.getString(3)), subjectId)
+                SELECT outcome,observed_date,source_ref,loss_reason,last_confirmed_date
+                FROM validation_follow_up WHERE subject_id=?
+                """, (row, ignored) -> new FollowUp(row.getString(1), date(row, 2), row.getString(3),
+                        row.getString(4), date(row, 5)), subjectId)
                 .stream().findFirst().orElse(null);
     }
 
@@ -287,20 +296,37 @@ class ValidationCohortService {
             throw invalid("请选择有效结局并填写不晚于今天的记录日期");
         }
         String source = required(request.sourceRef(), 150);
+        String lossReason = request.lossReason();
+        if (lossReason != null && !lossReason.isBlank() && !LOSS_REASONS.contains(lossReason)) {
+            throw invalid("失访原因不在允许范围内");
+        }
+        if (!"UNKNOWN".equals(request.outcome()) && lossReason != null && !lossReason.isBlank()) {
+            throw invalid("已知结局不能填写失访原因");
+        }
+        if (request.lastConfirmedDate() != null && request.lastConfirmedDate().isAfter(LocalDate.now(clock))) {
+            throw invalid("最后确认日期不能晚于今天");
+        }
         requireResearchUse(subjectId, "录入科研随访记录");
         requireFollowUpContact(subjectId);
         int updated = jdbc.update("""
-                UPDATE validation_follow_up SET outcome=?,observed_date=?,source_ref=?,recorded_by=?,recorded_at=?
+                UPDATE validation_follow_up SET outcome=?,observed_date=?,source_ref=?,loss_reason=?,
+                    last_confirmed_date=?,recorded_by=?,recorded_at=?
                 WHERE subject_id=?
-                """, request.outcome(), request.observedDate(), source, actor.userId(), now(), subjectId);
+                """, request.outcome(), request.observedDate(), source,
+                lossReason == null || lossReason.isBlank() ? null : lossReason,
+                request.lastConfirmedDate(), actor.userId(), now(), subjectId);
         if (updated == 0) {
             jdbc.update("""
-                    INSERT INTO validation_follow_up (outcome,observed_date,source_ref,recorded_by,recorded_at,subject_id)
-                    VALUES (?,?,?,?,?,?)
-                    """, request.outcome(), request.observedDate(), source, actor.userId(), now(), subjectId);
+                    INSERT INTO validation_follow_up (outcome,observed_date,source_ref,loss_reason,
+                        last_confirmed_date,recorded_by,recorded_at,subject_id)
+                    VALUES (?,?,?,?,?,?,?,?)
+                    """, request.outcome(), request.observedDate(), source,
+                    lossReason == null || lossReason.isBlank() ? null : lossReason,
+                    request.lastConfirmedDate(), actor.userId(), now(), subjectId);
         }
         audit.recordQuietly(actor.userId(), "VALIDATION_FOLLOW_UP_RECORDED", "subjectId=" + subjectId);
-        return new FollowUp(request.outcome(), request.observedDate(), source);
+        return new FollowUp(request.outcome(), request.observedDate(), source,
+                lossReason == null || lossReason.isBlank() ? null : lossReason, request.lastConfirmedDate());
     }
 
     private Case projectCase(ResultSet row, int ignored) throws SQLException {

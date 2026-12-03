@@ -199,6 +199,12 @@ const routes = [
     meta: { title: '模型验证与更新', layout: 'sidebar', roles: ['RESEARCHER', 'ADMIN'] }
   },
   {
+    path: '/research/cohorts',
+    name: 'ResearchCohorts',
+    component: () => import('../views/researcher/ResearchCohorts.vue'),
+    meta: { title: '项目队列与结局完整性', layout: 'sidebar', roles: ['RESEARCHER'] }
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'Exception404',
     component: () => import('../views/exception/404.vue'),
