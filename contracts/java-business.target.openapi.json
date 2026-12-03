@@ -14735,6 +14735,201 @@
           }
         }
       }
+    },
+    "/api/admin/validation-grant-previews": {
+      "post": {
+        "summary": "Preview a validation grant batch",
+        "operationId": "previewValidationGrantBatch",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidationGrantPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ValidationGrantPreview"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/validation-grant-batches": {
+      "post": {
+        "summary": "Create a validation grant batch idempotently",
+        "operationId": "createValidationGrantBatch",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidationGrantBatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ValidationGrantBatchResult"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Preview stale or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -20324,6 +20519,290 @@
           "reviewRequired"
         ],
         "additionalProperties": false
+      },
+      "ValidationGrantPreviewRequest": {
+        "type": "object",
+        "properties": {
+          "projectCode": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{0,49}$"
+          },
+          "subjectCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "researcherUsernames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "authorizationRef": {
+            "type": "string",
+            "maxLength": 150
+          }
+        },
+        "required": [
+          "projectCode",
+          "authorizationRef"
+        ],
+        "additionalProperties": false
+      },
+      "ValidationGrantBatchRequest": {
+        "type": "object",
+        "properties": {
+          "projectCode": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{0,49}$"
+          },
+          "subjectCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "researcherUsernames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "authorizationRef": {
+            "type": "string",
+            "maxLength": 150
+          },
+          "previewHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "projectCode",
+          "authorizationRef",
+          "previewHash"
+        ],
+        "additionalProperties": false
+      },
+      "ValidationGrantPreviewCase": {
+        "type": "object",
+        "properties": {
+          "subjectId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "subjectCode": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          },
+          "identityConfirmed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ValidationGrantPreviewResearcher": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "username": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          }
+        }
+      },
+      "ValidationGrantPreview": {
+        "type": "object",
+        "properties": {
+          "previewHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "projectCode": {
+            "type": "string"
+          },
+          "authorizationRef": {
+            "type": "string"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationGrantPreviewCase"
+            }
+          },
+          "researchers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationGrantPreviewResearcher"
+            }
+          },
+          "selectedResearchers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationGrantPreviewResearcher"
+            }
+          },
+          "caseCount": {
+            "type": "integer"
+          },
+          "patientCount": {
+            "type": "integer"
+          },
+          "researcherCount": {
+            "type": "integer"
+          },
+          "newCount": {
+            "type": "integer"
+          },
+          "existingCount": {
+            "type": "integer"
+          },
+          "skippedCount": {
+            "type": "integer"
+          },
+          "unconfirmedIdentityGroups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "alias": {
+                  "type": "string"
+                },
+                "subjectCodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "subjectCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "username": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "previewHash",
+          "projectCode",
+          "authorizationRef",
+          "cases",
+          "researchers",
+          "selectedResearchers",
+          "caseCount",
+          "patientCount",
+          "researcherCount",
+          "newCount",
+          "existingCount",
+          "skippedCount",
+          "unconfirmedIdentityGroups",
+          "issues"
+        ]
+      },
+      "ValidationGrantBatchResult": {
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "projectCode": {
+            "type": "string"
+          },
+          "authorizationRef": {
+            "type": "string"
+          },
+          "previewHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "caseCount": {
+            "type": "integer"
+          },
+          "patientCount": {
+            "type": "integer"
+          },
+          "researcherCount": {
+            "type": "integer"
+          },
+          "createdCount": {
+            "type": "integer"
+          },
+          "existingCount": {
+            "type": "integer"
+          },
+          "skippedCount": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "subjectCode": {
+                  "type": "string"
+                },
+                "researcher": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "batchId",
+          "replayed",
+          "projectCode",
+          "authorizationRef",
+          "previewHash",
+          "caseCount",
+          "patientCount",
+          "researcherCount",
+          "createdCount",
+          "existingCount",
+          "skippedCount",
+          "rows",
+          "createdAt"
+        ]
       }
     },
     "securitySchemes": {

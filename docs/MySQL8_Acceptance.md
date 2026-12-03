@@ -2,6 +2,16 @@
 
 本页服务历史需求 V3.2 的数据库和历史恢复验收。仓库以 MySQL 8 为目标，默认 CI 使用 H2。下列步骤只面向专用 MySQL 8 测试实例和公开构造数据；**V1–V39 fresh、V37→V38 与 V38→V39 升级、备份恢复与租约恢复演练均已在隔离实例执行**。生产部署、真实评估中途杀进程与生产备份策略仍未验收。不要使用现有业务库或将测试库地址提交进 Git。
 
+**V40 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V40 fresh** 与 **V39→V40 升级**；`validation_grant_batch` 主键、`(created_by,idempotency_key)` 唯一约束、项目/创建人外键和 Hibernate `validate` 均通过。上线前仍需按生产参数复跑部署与备份恢复。
+
+## V40 增量（2026-12-03）
+
+- 隔离实例：MySQL **8.0.46**，独立临时 datadir，端口 13310；未连接现有 MySQL80 服务或业务库。
+- Fresh：`adcr_v40_fresh` 启动当前 jar，Flyway 成功应用 **V1–V40**，`flyway_schema_history` 到 v40、全部 success，Hibernate `validate` 通过并记录 `Started BackendApplication`。
+- Upgrade：`adcr_v40_upgrade` 先以 `SPRING_FLYWAY_TARGET=39`、`SPRING_JPA_HIBERNATE_DDL_AUTO=none` 到 V39；再正常启动，仅应用 **V40**，v40 `validate` 通过并启动成功。
+- Schema 核对：`validation_grant_batch` 的 `id` 主键、唯一键 `(created_by,idempotency_key)`、项目/创建人外键以及项目+时间索引均存在；Flyway 成功记录 40 条迁移。
+- 范围限制：V40 的 fresh/upgrade 已验收；V40 之后的备份恢复、生产部署与真实进程中断演练仍未执行。
+
 **V39 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V39 fresh** 与 **V38→V39 升级**；`patient_conclusion_template`、`patient_research_publication.template_code`、模板种子与 Hibernate `validate` 均通过。上线前仍需按生产参数复跑部署与备份恢复。
 
 ## V39 增量（2026-12-03）

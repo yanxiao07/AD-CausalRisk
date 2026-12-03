@@ -1,5 +1,13 @@
 # Release Notes v1.0
 
+## V40 管理员三步批量授权 · 2026-12-03
+
+- 新增 `POST /api/admin/validation-grant-previews` 与 `POST /api/admin/validation-grant-batches`；预览返回档案数、去重人数、未确认身份组、新建/已存在/冲突项及 `previewHash`。
+- 批次提交使用 `Idempotency-Key` + `previewHash`；同 key 同 hash 重放原批次，同 key 不同 hash 返回 409；提交时重新校验项目、成员、患者同意和 handoff 快照，失效返回 `PREVIEW_STALE`。
+- 整批在单事务内写入，失败全回滚；批次记录保存计数和结果 JSON，并写入审计。
+- 管理员授权页改为三步向导：项目/病例预览 → 研究员与授权依据 → 一键登记。
+- 契约增至 149 个操作（122 paths）；后端 518 项测试通过；前端构建通过。V40 已完成隔离 MySQL 8.0.46 的 V1–V40 fresh 与 V39→V40 升级，批次表唯一约束、外键与 Hibernate 校验通过。
+
 ## V39 医生模板化患者说明 · 2026-12-03
 
 - 新增 4 个标准患者说明模板；医生发布时选择模板并微调文本，发布记录保存模板编号、消息和时间。
