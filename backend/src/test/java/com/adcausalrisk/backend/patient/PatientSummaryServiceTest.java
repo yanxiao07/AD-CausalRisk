@@ -16,7 +16,6 @@ import com.adcausalrisk.backend.common.BusinessException;
 import com.adcausalrisk.backend.common.ErrorCode;
 import com.adcausalrisk.backend.followup.FollowUpPlanRepository;
 import com.adcausalrisk.backend.security.AppUserPrincipal;
-import com.adcausalrisk.backend.subject.SubjectPermissionRepository;
 import com.adcausalrisk.backend.subject.SubjectRepository;
 import com.adcausalrisk.backend.subject.entity.Subject;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,23 +29,24 @@ import org.junit.jupiter.api.Test;
  */
 class PatientSummaryServiceTest {
 
-    private final SubjectPermissionRepository permissionRepository = mock(SubjectPermissionRepository.class);
     private final SubjectRepository subjectRepository = mock(SubjectRepository.class);
     private final RiskAssessmentRepository assessmentRepository = mock(RiskAssessmentRepository.class);
     private final FollowUpPlanRepository followUpRepository = mock(FollowUpPlanRepository.class);
+    private final PatientActiveSubjectService activeSubjects = mock(PatientActiveSubjectService.class);
 
     private PatientSummaryService service;
 
     @BeforeEach
     void setUp() {
         service = new PatientSummaryService(
-                permissionRepository, subjectRepository, assessmentRepository, followUpRepository,
-                new ObjectMapper());
+                subjectRepository, assessmentRepository, followUpRepository,
+                new ObjectMapper(), activeSubjects);
     }
 
     @Test
     void unboundPatientGetsGuidanceInsteadOfAnError() {
-        when(permissionRepository.findDistinctSubjectIdByUserId(7L)).thenReturn(List.of());
+        when(activeSubjects.activeSubjectId(org.mockito.ArgumentMatchers.any(AppUserPrincipal.class)))
+                .thenReturn(null);
 
         PatientSummaryService.PatientSummaryView view =
                 service.currentSummary(new AppUserPrincipal(7L, "patient", "", List.of("PATIENT"), true));
@@ -67,7 +67,8 @@ class PatientSummaryServiceTest {
     @Test
     void boundSubjectWithoutAssessmentIsNotAnError() {
         Subject bound = new Subject("DEMO-EMPTY", "无评估档案", Subject.Status.ACTIVE, "demo-empty", Instant.now());
-        when(permissionRepository.findDistinctSubjectIdByUserId(8L)).thenReturn(List.of(1L));
+        when(activeSubjects.activeSubjectId(org.mockito.ArgumentMatchers.any(AppUserPrincipal.class)))
+                .thenReturn(1L);
         when(assessmentRepository.findFirstBySubjectIdOrderByIdDesc(1L)).thenReturn(Optional.empty());
         when(subjectRepository.findById(1L)).thenReturn(Optional.of(bound));
         when(followUpRepository.findBySubjectIdOrderByScheduledAtAscIdAsc(1L)).thenReturn(List.of());
@@ -88,6 +89,6 @@ class PatientSummaryServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .satisfies(failure -> assertThat(((BusinessException) failure).errorCode())
                         .isEqualTo(ErrorCode.ACCESS_DENIED));
-        verify(permissionRepository, never()).findDistinctSubjectIdByUserId(org.mockito.ArgumentMatchers.anyLong());
+        verify(activeSubjects, never()).activeSubjectId(org.mockito.ArgumentMatchers.any(AppUserPrincipal.class));
     }
 }

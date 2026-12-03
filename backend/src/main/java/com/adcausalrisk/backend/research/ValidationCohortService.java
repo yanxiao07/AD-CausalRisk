@@ -84,11 +84,41 @@ class ValidationCohortService {
             LEFT JOIN validation_follow_up f ON f.subject_id=s.id
             WHERE e.researcher_id=? AND s.data_version LIKE 'care-%'
             """ + AUTHORIZATION_ALLOWS;
+    /**
+     * One row per authorized subject, using the newest prediction across artifacts.
+     * The cohort table is subject-level; artifact-specific rows are still available
+     * through {@link #projectCases} for report generation and model comparison.
+     */
+    private static final String SUBJECT_CASE_SOURCE = """
+            FROM validation_cohort_enrollment e
+            JOIN subject s ON s.id=e.subject_id
+            JOIN validation_case_prediction p ON p.subject_id=s.id
+            JOIN (
+                SELECT ranked.id
+                FROM (
+                    SELECT p2.id,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY p2.subject_id
+                               ORDER BY p2.created_at DESC,p2.id DESC) AS rn
+                    FROM validation_case_prediction p2
+                    WHERE p2.risk IS NOT NULL
+                ) ranked
+                WHERE ranked.rn=1
+            ) latest ON latest.id=p.id
+            JOIN research_table_snapshot ss ON ss.id=p.snapshot_id
+            LEFT JOIN validation_follow_up f ON f.subject_id=s.id
+            WHERE e.researcher_id=? AND s.data_version LIKE 'care-%'
+            """ + AUTHORIZATION_ALLOWS;
     private static final String CASES = """
             SELECT e.id,e.project_code,'COMPLETED' AS status,NULL AS result_json,
                 ss.request_json,ss.model_json,p.input_sha256,f.outcome,f.observed_date,
                 p.risk,p.clinical_use
             """ + CASE_SOURCE;
+    private static final String SUBJECT_CASES = """
+            SELECT e.id,e.project_code,'COMPLETED' AS status,NULL AS result_json,
+                ss.request_json,ss.model_json,p.input_sha256,f.outcome,f.observed_date,
+                p.risk,p.clinical_use
+            """ + SUBJECT_CASE_SOURCE;
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
@@ -135,16 +165,30 @@ class ValidationCohortService {
     public PageResult<Case> cohort(AppUserPrincipal actor, int page) {
         requireRole(actor, "RESEARCHER");
         if (page < 1) throw invalid("页码须为正整数");
-        long total = jdbc.queryForObject("SELECT COUNT(*) " + COHORT, Long.class, actor.userId());
-        var cases = jdbc.query(CASES + """
+        long total = jdbc.queryForObject("SELECT COUNT(*) FROM (" + SUBJECT_CASES + ") counted",
+                Long.class, actor.userId());
+        var cases = jdbc.query(SUBJECT_CASES + """
                 ORDER BY e.project_code,e.granted_at,e.id LIMIT ? OFFSET ?
                 """, this::projectCase, actor.userId(), PAGE_SIZE, (long) (page - 1) * PAGE_SIZE);
         return new PageResult<>(cases, page, PAGE_SIZE, total);
     }
 
+    /**
+     * Artifact-specific rows for report generation. A subject can legitimately have
+     * one row per model artifact here; the cohort UI must not use this method directly.
+     */
     List<Case> projectCases(AppUserPrincipal actor, String project, int limit) {
         requireRole(actor, "RESEARCHER");
         return jdbc.query(CASES + " AND e.project_code=? ORDER BY e.id LIMIT ?",
+                this::projectCase, actor.userId(), project, limit);
+    }
+
+    /**
+     * One row per subject for cohort construction and completeness calculations.
+     */
+    List<Case> projectSubjects(AppUserPrincipal actor, String project, int limit) {
+        requireRole(actor, "RESEARCHER");
+        return jdbc.query(SUBJECT_CASES + " AND e.project_code=? ORDER BY e.id LIMIT ?",
                 this::projectCase, actor.userId(), project, limit);
     }
 

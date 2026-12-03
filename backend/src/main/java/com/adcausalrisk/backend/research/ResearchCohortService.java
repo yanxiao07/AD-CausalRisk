@@ -211,7 +211,7 @@ public class ResearchCohortService {
                 "没有可用的冻结队列版本，请先冻结一个队列");
         String id = (String) version.get("id");
         Map<String, ValidationCohortService.Case> current = new LinkedHashMap<>();
-        for (ValidationCohortService.Case c : validation.projectCases(actor, project.code(), MAX_CASES)) {
+        for (ValidationCohortService.Case c : validation.projectSubjects(actor, project.code(), MAX_CASES)) {
             current.put(c.caseCode(), c);
         }
         List<FrozenCase> frozen = jdbc.query("""
@@ -246,7 +246,7 @@ public class ResearchCohortService {
 
     private List<ValidationCohortService.Case> matching(AppUserPrincipal actor, String project,
                                                          Criteria criteria) {
-        return validation.projectCases(actor, project, MAX_CASES).stream()
+        return validation.projectSubjects(actor, project, MAX_CASES).stream()
                 .filter(c -> matches(c, criteria))
                 .sorted(Comparator.comparing(ValidationCohortService.Case::caseCode))
                 .toList();

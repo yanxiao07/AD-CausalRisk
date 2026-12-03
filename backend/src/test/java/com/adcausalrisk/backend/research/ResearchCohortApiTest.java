@@ -40,6 +40,7 @@ class ResearchCohortApiTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper json;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ResearchTableAssessmentService assessments;
 
     private long adminId;
     private long doctorId;
@@ -193,6 +194,44 @@ class ResearchCohortApiTest {
         MvcResult v1After = mockMvc.perform(get("/api/research/projects/" + PROJECT + "/completeness")
                 .param("cohortId", cohortId).session(researcher)).andExpect(status().isOk()).andReturn();
         assertThat(body(v1After).get("data").get("eligible").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void multipleArtifactPredictionsYieldOneCohortCaseAndOnePreviewCase() throws Exception {
+        String digestB = "b".repeat(64);
+        jdbc.update("""
+                INSERT INTO validation_case_prediction
+                    (subject_id,artifact_sha256,snapshot_id,risk,input_sha256,clinical_use,created_at)
+                VALUES (?,?,?,?,?,FALSE,CURRENT_TIMESTAMP)
+                """, subjectId, digestB, snapshotId, new BigDecimal("0.21"), digestB);
+
+        MockHttpSession researcher = login("researcher");
+        MvcResult page = mockMvc.perform(get("/api/research/validation-cohort")
+                .session(researcher)).andExpect(status().isOk()).andReturn();
+        JsonNode data = body(page).get("data");
+        assertThat(data.get("total").asLong()).isEqualTo(1);
+        assertThat(data.get("items").size()).isEqualTo(1);
+
+        Map<String,Object> request = new LinkedHashMap<>();
+        request.put("name", "双 artifact 队列");
+        request.put("criteria", json.readTree("""
+                {"minAdRisk":null,"maxAdRisk":null,"includeStatuses":[],
+                 "excludeStatuses":[],"includeOutcomes":[],"excludeOutcomes":[],
+                 "followUpDueOnly":false}
+                """));
+        MvcResult preview = performJson(post("/api/research/projects/" + PROJECT + "/cohorts/preview"),
+                request, researcher).andExpect(status().isOk()).andReturn();
+        assertThat(body(preview).get("data").get("caseCount").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void backfillIndexesCompletedTasksCreatedBeforeV42() {
+        jdbc.update("DELETE FROM validation_case_prediction WHERE snapshot_id=?", snapshotId);
+        assessments.backfillValidationPredictions();
+        Long indexed = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM validation_case_prediction WHERE snapshot_id=?
+                """, Long.class, snapshotId);
+        assertThat(indexed).isEqualTo(1);
     }
 
     private org.springframework.test.web.servlet.ResultActions performJson(

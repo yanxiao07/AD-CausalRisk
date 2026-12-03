@@ -1277,16 +1277,46 @@ class ResearchTableAssessmentService {
      * idempotent: retries and re-submissions may reach the same terminal task.
      */
     private void recordValidationPrediction(Snapshot snapshot, String result) {
+        recordValidationPrediction(snapshot.binding().subjectId(), snapshot.binding().snapshotId(),
+                snapshot.model(), result, snapshot.binding().inputSha256());
+    }
+
+    /**
+     * V42 migration backfill: completed tasks created before the prediction index existed
+     * still need to participate in validation cohorts. The operation is idempotent and is
+     * intentionally best-effort; a malformed historical result must not stop application
+     * startup or a new assessment.
+     */
+    public void backfillValidationPredictions() {
+        jdbc.query("""
+                SELECT s.subject_id,s.id,s.model_json,s.input_sha256,t.result_json
+                FROM research_table_task t
+                JOIN research_table_snapshot s ON s.id=t.snapshot_id
+                WHERE t.status='COMPLETED' AND t.result_json IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM validation_case_prediction p WHERE p.snapshot_id=s.id
+                  )
+                """, row -> {
+            try {
+                JsonNode model = protocol.parse(row.getString("model_json").getBytes(StandardCharsets.UTF_8));
+                recordValidationPrediction(row.getLong("subject_id"), row.getLong("id"),
+                        model, row.getString("result_json"), row.getString("input_sha256"));
+            } catch (IOException | RuntimeException ignored) {
+                // Keep the historical task visible even if its result cannot be indexed.
+            }
+        });
+    }
+
+    private void recordValidationPrediction(long subjectId, long snapshotId, JsonNode model,
+                                            String result, String inputSha256) {
         try {
             JsonNode parsed = protocol.parse(result.getBytes(StandardCharsets.UTF_8));
             JsonNode probability = parsed.path("prediction").path("adCif24m");
-            String artifact = snapshot.model().path("artifactSha256").asText(null);
+            String artifact = model.path("artifactSha256").asText(null);
             if (!probability.isNumber() || artifact == null || !artifact.matches("[a-f0-9]{64}")) return;
             BigDecimal risk = probability.decimalValue();
             if (risk.signum() < 0 || risk.compareTo(BigDecimal.ONE) > 0) return;
             boolean clinicalUse = parsed.path("clinicalUse").asBoolean(false);
-            Long subjectId = snapshot.binding().subjectId();
-            String inputSha256 = snapshot.binding().inputSha256();
             jdbc.update("""
                     INSERT INTO validation_case_prediction
                         (subject_id,artifact_sha256,snapshot_id,risk,input_sha256,clinical_use,created_at)
@@ -1294,9 +1324,9 @@ class ResearchTableAssessmentService {
                     WHERE NOT EXISTS (
                         SELECT 1 FROM validation_case_prediction
                         WHERE subject_id=? AND artifact_sha256=? AND snapshot_id=?)
-                    """, subjectId, artifact, snapshot.binding().snapshotId(), risk, inputSha256,
+                    """, subjectId, artifact, snapshotId, risk, inputSha256,
                     clinicalUse, Timestamp.from(clock.instant()),
-                    subjectId, artifact, snapshot.binding().snapshotId());
+                    subjectId, artifact, snapshotId);
         } catch (IOException | RuntimeException ignored) {
             // A prediction index is supporting evidence. Never fail the task's terminal state
             // because an optional validation index row could not be written.

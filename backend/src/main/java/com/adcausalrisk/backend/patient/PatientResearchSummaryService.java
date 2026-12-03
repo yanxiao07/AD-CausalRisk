@@ -3,7 +3,6 @@ package com.adcausalrisk.backend.patient;
 import com.adcausalrisk.backend.common.BusinessException;
 import com.adcausalrisk.backend.common.ErrorCode;
 import com.adcausalrisk.backend.security.AppUserPrincipal;
-import com.adcausalrisk.backend.subject.SubjectPermissionRepository;
 import com.adcausalrisk.backend.subject.SubjectRepository;
 import com.adcausalrisk.backend.subject.entity.Subject;
 import org.springframework.core.env.Environment;
@@ -48,19 +47,20 @@ public class PatientResearchSummaryService {
              LIMIT 1
             """;
 
-    private final SubjectPermissionRepository permissionRepository;
     private final SubjectRepository subjectRepository;
     private final JdbcTemplate jdbc;
     private final boolean syntheticCare;
+    private final PatientActiveSubjectService activeSubjects;
 
     public PatientResearchSummaryService(
-            SubjectPermissionRepository permissionRepository,
             SubjectRepository subjectRepository,
-            JdbcTemplate jdbc, Environment environment) {
-        this.permissionRepository = permissionRepository;
+            JdbcTemplate jdbc,
+            Environment environment,
+            PatientActiveSubjectService activeSubjects) {
         this.subjectRepository = subjectRepository;
         this.jdbc = jdbc;
         this.syntheticCare = environment.acceptsProfiles(Profiles.of("synthetic-care"));
+        this.activeSubjects = activeSubjects;
     }
 
     /**
@@ -80,25 +80,13 @@ public class PatientResearchSummaryService {
             throw new BusinessException(ErrorCode.ACCESS_DENIED, "仅患者本人可查看该摘要");
         }
 
-        List<Long> boundSubjects =
-                permissionRepository.findDistinctSubjectIdByUserId(principal.userId());
-        if (boundSubjects.isEmpty()) {
+        Long subjectId = activeSubjects.activeSubjectId(principal);
+        if (subjectId == null) {
             return new ResearchSummaryView(null, null, null, "UNBOUND", null, null);
         }
 
-        ResearchCandidate selected = null;
-        for (Long subjectId : boundSubjects) {
-            ResearchCandidate candidate = latestTask(subjectId);
-            if (candidate == null) {
-                continue;
-            }
-            if (selected == null || candidate.isPreferredTo(selected)) {
-                selected = candidate;
-            }
-        }
-
+        ResearchCandidate selected = latestTask(subjectId);
         if (selected == null) {
-            Long subjectId = boundSubjects.stream().min(Long::compareTo).orElseThrow();
             Subject subject = subjectRepository.findById(subjectId).orElse(null);
             return new ResearchSummaryView(
                     subjectId,

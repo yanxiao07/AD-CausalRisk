@@ -5,7 +5,7 @@
 - Python `cohort_validation` 增加校准分箱、Bootstrap 95% 区间（B=1000、固定 seed）、年龄/性别/MMSE 亚组、决策曲线和结局缺失敏感性；所有小于 5 的单元显示“样本量不足”，扩展字段 schema 为 `cohort-validation-extensions-v1`。
 - 新增 V42 `validation_case_prediction`，按 subject+artifact 保存预测，`CASE_SOURCE` 从该表读取；Java 新增 `POST /api/research/validation-cohort/compare`，在同一冻结病例集上并排比较两个 artifact 的最新报告；病例集不一致时拒绝比较。
 - Vue `ValidationRun.vue` 增加校准曲线、DCA、亚组表和双模型对比，全部标注“研究验证用途，非临床诊断”。年龄和 MMSE 亚组可直接使用现有访视模型输入；性别亚组已计算，但当前访视模型未采集 `sex`，未提供时按小样本抑制显示“样本量不足”。
-- 契约增至 157 个操作（129 paths）；后端 520 项测试通过，Python 指标专项 7 项通过；前端构建 2460 modules。V42 已完成隔离 MySQL 8.0.46 的 V1–V42 fresh 与 V41→V42 升级，验证预测表唯一键、外键、索引与 Hibernate 校验通过。
+- 契约增至 157 个操作（129 paths）；后端 526 项测试通过，Python 指标专项 7 项通过；前端构建 2460 modules。V42 已完成隔离 MySQL 8.0.46 的 V1–V42 fresh 与 V41→V42 升级，验证预测表唯一键、外键、索引与 Hibernate 校验通过。
 
 ## V41 研究员队列与结局完整性 · 2026-12-03
 
