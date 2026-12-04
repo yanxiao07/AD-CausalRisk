@@ -25,13 +25,16 @@ public class ValidationWorkflowService {
     private final JdbcTemplate jdbc;
     private final AuditService audit;
     private final SubjectAccessPolicy access;
+    private final ResearchProjectService projects;
     private final Clock clock;
 
     public ValidationWorkflowService(
-            JdbcTemplate jdbc, AuditService audit, SubjectAccessPolicy access, Clock clock) {
+            JdbcTemplate jdbc, AuditService audit, SubjectAccessPolicy access,
+            ResearchProjectService projects, Clock clock) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.access = access;
+        this.projects = projects;
         this.clock = clock;
     }
 
@@ -59,6 +62,12 @@ public class ValidationWorkflowService {
         String comment = trim(request.comment());
         Instant now = clock.instant();
         if ("AUTHORIZED".equals(decision.nextStatus())) {
+            ResearchProjectService.Eligibility eligibility =
+                    projects.eligibility(row.project(), row.subjectId(), row.researcherId());
+            if (!eligibility.eligible()) {
+                throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+                        "不能授权该验证病例：" + eligibility.reason());
+            }
             jdbc.update("""
                     UPDATE validation_cohort_enrollment
                     SET workflow_status=?, review_status='APPROVED', reviewed_by=?, reviewed_at=?,

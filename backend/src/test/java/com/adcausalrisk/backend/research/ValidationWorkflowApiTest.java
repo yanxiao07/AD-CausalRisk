@@ -67,6 +67,18 @@ class ValidationWorkflowApiTest {
                     (project_code,user_id,member_role,active,added_by,added_at)
                 VALUES (?,?,'RESEARCHER',TRUE,?,CURRENT_TIMESTAMP)
                 """, PROJECT, researcherId, adminId);
+        jdbc.update("""
+                INSERT INTO patient_consent_record
+                    (subject_id,user_id,research_use,follow_up_contact,recorded_at)
+                VALUES (?,?,TRUE,TRUE,CURRENT_TIMESTAMP)
+                """, subjectId, idOf("patient"));
+        String digest = "a".repeat(64);
+        jdbc.update("""
+                INSERT INTO research_table_snapshot
+                    (subject_id,authorized_user_id,request_json,wire_sha256,request_sha256,model_json,
+                     data_scope,input_sha256,context_sha256,doctor_handoff)
+                VALUES (?,?,'{}',?,?,'{}','CONSTRUCTED_VALIDATION',?,?,TRUE)
+                """, subjectId, doctorId, digest, digest, digest, digest);
     }
 
     @AfterEach
@@ -76,6 +88,10 @@ class ValidationWorkflowApiTest {
         jdbc.update("DELETE FROM validation_cohort_enrollment WHERE project_code=?", PROJECT);
         jdbc.update("DELETE FROM research_project_member WHERE project_code=?", PROJECT);
         jdbc.update("DELETE FROM research_project WHERE project_code=?", PROJECT);
+        jdbc.update("DELETE FROM research_table_snapshot WHERE subject_id IN "
+                + "(SELECT id FROM subject WHERE subject_code=?)", SUBJECT_CODE);
+        jdbc.update("DELETE FROM patient_consent_record WHERE subject_id IN "
+                + "(SELECT id FROM subject WHERE subject_code=?)", SUBJECT_CODE);
         jdbc.update("DELETE FROM subject_permission WHERE subject_id IN (SELECT id FROM subject WHERE subject_code=?)",
                 SUBJECT_CODE);
         jdbc.update("DELETE FROM subject WHERE subject_code=?", SUBJECT_CODE);
@@ -102,6 +118,19 @@ class ValidationWorkflowApiTest {
                 .andReturn();
         JsonNode data = json.readTree(todos.getResponse().getContentAsString()).path("data");
         assertThat(data.toString()).contains(enrollmentId).contains("START");
+    }
+
+    @Test
+    void authorizeRechecksConsentAndRejectsWithdrawnResearchUse() throws Exception {
+        String enrollmentId = enrollment("PENDING_ADMIN");
+        jdbc.update("DELETE FROM patient_consent_record WHERE subject_id=?", subjectId);
+
+        mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
+                        .session(login("admin"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(comment("AUTHORIZE", "审核")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
     }
 
     @Test

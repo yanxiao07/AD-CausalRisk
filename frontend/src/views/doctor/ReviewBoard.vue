@@ -636,20 +636,40 @@ async function loadResearch(target = researchPage.value) {
   researchLoading.value = true
   researchError.value = ''
   try {
-    const data = await listResearchReviews({
-      status: researchFilter.value,
-      page: highRiskOnly ? 1 : target,
-      pageSize: researchPageSize.value
-    })
-    if (seq !== researchSeq) return
-    const items = Array.isArray(data?.items) ? data.items : []
-    researchItems.value = highRiskOnly
-      ? items.filter((row) => Number(row?.result?.prediction?.adCif24m) >= 0.20)
-      : items
-    researchTotal.value = highRiskOnly
-      ? researchItems.value.length
-      : Number(data?.total ?? researchItems.value.length)
-    researchPage.value = highRiskOnly ? 1 : Number(data?.page ?? target)
+    if (highRiskOnly) {
+      const all = []
+      let page = 1
+      let total = 0
+      do {
+        const data = await listResearchReviews({
+          status: researchFilter.value,
+          page,
+          pageSize: 100
+        })
+        if (seq !== researchSeq) return
+        const items = Array.isArray(data?.items) ? data.items : []
+        total = Number(data?.total ?? items.length)
+        all.push(...items)
+        if (items.length < 100) break
+        page += 1
+      } while (all.length < total && page <= 100)
+      researchItems.value = all.filter(
+        (row) => Number(row?.result?.prediction?.adCif24m) >= 0.20
+      )
+      researchTotal.value = researchItems.value.length
+      researchPage.value = 1
+    } else {
+      const data = await listResearchReviews({
+        status: researchFilter.value,
+        page: target,
+        pageSize: researchPageSize.value
+      })
+      if (seq !== researchSeq) return
+      const items = Array.isArray(data?.items) ? data.items : []
+      researchItems.value = items
+      researchTotal.value = Number(data?.total ?? items.length)
+      researchPage.value = Number(data?.page ?? target)
+    }
   } catch (problem) {
     if (seq !== researchSeq) return
     researchItems.value = []

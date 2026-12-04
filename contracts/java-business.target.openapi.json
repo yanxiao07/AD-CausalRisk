@@ -15757,6 +15757,66 @@
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION"
       }
     },
+    "/api/workbench/failures": {
+      "get": {
+        "summary": "旧规则与研究验证失败任务统一分页",
+        "operationId": "listWorkbenchFailures",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["ALL", "LEGACY", "RESEARCH"]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["ALL", "FAILED", "OUTCOME_UNKNOWN"]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION"
+      }
+    },
     "/api/doctor/validation-candidates/options": {
       "get": {
         "summary": "医生标记验证病例的项目与研究员选项",

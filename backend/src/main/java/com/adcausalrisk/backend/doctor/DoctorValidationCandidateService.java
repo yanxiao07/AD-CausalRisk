@@ -113,13 +113,17 @@ public class DoctorValidationCandidateService {
         if (note.isEmpty()) note = "医生标记，待管理员确认";
         String id = UUID.randomUUID().toString();
         Timestamp now = Timestamp.from(clock.instant());
-        jdbc.update("""
-                INSERT INTO validation_cohort_enrollment
-                    (id,project_code,subject_id,researcher_id,authorization_ref,granted_by,granted_at,
-                     workflow_status,review_status,consent_record_id)
-                VALUES(?,?,?,?,?,?,?,'DRAFT','REVIEW_REQUIRED',?)
-                """, id, projectCode, subjectId, request.researcherId(), note, user.userId(), now,
-                eligibility.consentRecordId());
+        try {
+            jdbc.update("""
+                    INSERT INTO validation_cohort_enrollment
+                        (id,project_code,subject_id,researcher_id,authorization_ref,granted_by,granted_at,
+                         workflow_status,review_status,consent_record_id)
+                    VALUES(?,?,?,?,?,?,?,'DRAFT','REVIEW_REQUIRED',?)
+                    """, id, projectCode, subjectId, request.researcherId(), note, user.userId(), now,
+                    eligibility.consentRecordId());
+        } catch (org.springframework.dao.DuplicateKeyException duplicateKey) {
+            throw new BusinessException(ErrorCode.TASK_STATE_CONFLICT, "该患者已在项目中登记为验证病例");
+        }
         jdbc.update("""
                 INSERT INTO validation_workflow_event
                     (enrollment_id,from_status,to_status,action,actor_id,comment,next_role,created_at)

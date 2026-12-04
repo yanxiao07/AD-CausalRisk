@@ -3,6 +3,7 @@ package com.adcausalrisk.backend.doctor;
 import com.adcausalrisk.backend.common.BusinessException;
 import com.adcausalrisk.backend.common.ErrorCode;
 import com.adcausalrisk.backend.security.AppUserPrincipal;
+import com.adcausalrisk.backend.workbench.FailureQueueService;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -33,11 +34,14 @@ public class DoctorWorkbenchService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final Clock clock;
+    private final FailureQueueService failureQueue;
 
-    public DoctorWorkbenchService(JdbcTemplate jdbc, ObjectMapper json, Clock clock) {
+    public DoctorWorkbenchService(JdbcTemplate jdbc, ObjectMapper json, Clock clock,
+                                  FailureQueueService failureQueue) {
         this.jdbc = jdbc;
         this.json = json;
         this.clock = clock;
+        this.failureQueue = failureQueue;
     }
 
     public record Item(
@@ -195,21 +199,19 @@ public class DoctorWorkbenchService {
     }
 
     private Queue failedAssessments(AppUserPrincipal user, String manage, int limit) {
-        String sql = """
-                SELECT t.id task_id,t.updated_at,t.error_message,s.id subject_id,s.subject_code,s.alias
-                FROM assessment_task t JOIN subject s ON s.id=t.subject_id
-                WHERE t.status='FAILED' AND
-                """ + manage + " ORDER BY t.updated_at DESC,t.id DESC";
-        List<Item> items = jdbc.query(sql, (rs, rowNum) -> new Item(
-                rs.getLong("subject_id"),
-                rs.getString("subject_code"),
-                rs.getString("alias"),
-                "评估失败",
-                truncate(rs.getString("error_message"), 160),
-                instant(rs.getTimestamp("updated_at")),
-                "/tasks?status=FAILED"), user.userId());
-        return queue("failedAssessments", "评估失败/宿主不可用", items, limit,
-                "/tasks?status=FAILED");
+        FailureQueueService.FailureQueue failures = failureQueue.load(user, "ALL", "ALL", 1, limit);
+        List<Item> items = failures.items().stream()
+                .map(failure -> new Item(
+                        failure.subjectId(),
+                        failure.subjectCode(),
+                        failure.alias(),
+                        "LEGACY".equals(failure.type()) ? "旧规则评估失败" : "研究评估失败",
+                        truncate(failure.errorMessage() == null ? failure.errorCode() : failure.errorMessage(), 160),
+                        failure.occurredAt(),
+                        failure.target()))
+                .toList();
+        return new Queue("failedAssessments", "评估失败/宿主不可用", failures.total(), items,
+                "/workbench/failures");
     }
 
     private static Queue queue(String key, String label, List<Item> items, int limit, String target) {

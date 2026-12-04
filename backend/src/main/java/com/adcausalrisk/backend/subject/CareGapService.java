@@ -47,6 +47,9 @@ public class CareGapService {
             long subjectId, Instant generatedAt, boolean manageable, List<Gap> gaps) {}
 
     public CareGapReport inspect(long subjectId, AppUserPrincipal user) {
+        if (!user.roleCodes().contains("DOCTOR") && !user.roleCodes().contains("ADMIN")) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED, "仅临床人员可查看病历完整性");
+        }
         if (!access.canView(user, subjectId)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED, "无权查看该档案");
         }
@@ -55,7 +58,7 @@ public class CareGapService {
 
         Map<String, Boolean> features = new LinkedHashMap<>();
         jdbc.query(
-                "SELECT feature_name,COUNT(*) total FROM subject_feature WHERE subject_id=? "
+                "SELECT feature_name,COUNT(feature_value) total FROM subject_feature WHERE subject_id=? "
                         + "GROUP BY feature_name",
                 rs -> {
                     features.put(rs.getString("feature_name"), rs.getLong("total") > 0);

@@ -38,6 +38,12 @@ const routes = [
     meta: { title: '医生工作台', layout: 'sidebar', roles: ['DOCTOR'] }
   },
   {
+    path: '/workbench/failures',
+    name: 'FailureQueue',
+    component: () => import('../views/doctor/FailureQueue.vue'),
+    meta: { title: '失败任务明细', layout: 'sidebar', roles: ['DOCTOR'] }
+  },
+  {
     path: '/researcher',
     name: 'ResearcherHome',
     component: () => import('../views/researcher/ResearchHome.vue'),

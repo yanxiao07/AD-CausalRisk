@@ -51,6 +51,7 @@ class P0CareWorkflowApiTest {
     @AfterEach
     void clean() {
         for (String code : new String[] {OWNED, UNOWNED, COMPLETE}) {
+            jdbc.update("DELETE FROM assessment_task WHERE subject_id IN (SELECT id FROM subject WHERE subject_code=?)", code);
             jdbc.update("DELETE FROM follow_up_plan WHERE subject_id IN (SELECT id FROM subject WHERE subject_code=?)", code);
             jdbc.update("DELETE FROM visit WHERE subject_id IN (SELECT id FROM subject WHERE subject_code=?)", code);
             jdbc.update("DELETE FROM subject_feature WHERE subject_id IN (SELECT id FROM subject WHERE subject_code=?)", code);
@@ -79,6 +80,42 @@ class P0CareWorkflowApiTest {
     }
 
     @Test
+    void failureQueueAggregatesOnlyManageableLegacyFailuresAndMatchesWorkbenchCount() throws Exception {
+        long owned = subject(OWNED, "失败任务负责档案");
+        long unowned = subject(UNOWNED, "失败任务未授权档案");
+        jdbc.update("INSERT INTO subject_permission(subject_id,user_id,permission_type) VALUES(?,?,'MANAGE')",
+                owned, doctorId);
+        failedAssessment(owned, "模型服务超时");
+        failedAssessment(unowned, "未授权档案失败");
+
+        JsonNode failures = bodyOf(mockMvc.perform(get("/api/workbench/failures")
+                        .param("type", "LEGACY").param("status", "FAILED")
+                        .session(login("doctor")))
+                .andExpect(status().isOk()).andReturn()).get("data");
+        assertThat(failures.get("total").asLong()).isEqualTo(1);
+        assertThat(failures.get("items")).hasSize(1);
+        assertThat(failures.get("items").get(0).get("subjectCode").asText()).isEqualTo(OWNED);
+        assertThat(failures.get("items").get(0).get("errorMessage").asText()).isEqualTo("模型服务超时");
+
+        JsonNode workbench = bodyOf(mockMvc.perform(get("/api/doctor/workbench").param("limit", "5")
+                        .session(login("doctor")))
+                .andExpect(status().isOk()).andReturn()).get("data");
+        JsonNode failed = queue(workbench, "failedAssessments");
+        assertThat(failed.get("count").asLong()).isEqualTo(1);
+        assertThat(failed.get("target").asText()).isEqualTo("/workbench/failures");
+
+        mockMvc.perform(get("/api/workbench/failures").session(login("patient")))
+                .andExpect(status().isForbidden());
+    }
+
+    private void failedAssessment(long subjectId, String message) {
+        jdbc.update("""
+                INSERT INTO assessment_task(subject_id,status,run_id,request_digest,created_at,updated_at,error_code,error_message)
+                VALUES(?, 'FAILED', NULL, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'AGENT_TIMEOUT', ?)
+                """, subjectId, "digest-" + subjectId, message);
+    }
+
+    @Test
     void careGapsListMissingEvidenceAndAreEmptyWhenAllPresent() throws Exception {
         long missing = subject(OWNED, "缺口档案");
         jdbc.update("INSERT INTO subject_permission(subject_id,user_id,permission_type) VALUES(?,?,'MANAGE')",
@@ -89,6 +126,15 @@ class P0CareWorkflowApiTest {
                 .andExpect(status().isOk()).andReturn()).get("data");
         assertThat(report.get("manageable").asBoolean()).isTrue();
         assertThat(report.get("gaps").toString()).contains("MISSING_APOE", "MISSING_HIPPOCAMPUS_MRI", "NO_VISIT");
+
+        long patientId = jdbc.queryForObject(
+                "SELECT id FROM sys_user WHERE username='patient'", Long.class);
+        jdbc.update("""
+                INSERT INTO subject_permission(subject_id,user_id,permission_type)
+                VALUES(?,?,'SUMMARY_READ')
+                """, missing, patientId);
+        mockMvc.perform(get("/api/subjects/{id}/care-gaps", missing).session(login("patient")))
+                .andExpect(status().isForbidden());
 
         long complete = subject(COMPLETE, "完整档案");
         jdbc.update("INSERT INTO subject_permission(subject_id,user_id,permission_type) VALUES(?,?,'MANAGE')",
