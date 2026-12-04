@@ -110,6 +110,11 @@ export function getSubjectCapabilities(subjectId) {
   return request.get(`/subjects/${subjectId}/capabilities`)
 }
 
+/** GET /api/subjects/{id}/care-gaps —— 当前档案的 care gap 清单。 */
+export function getSubjectCareGaps(subjectId) {
+  return request.get(`/subjects/${subjectId}/care-gaps`)
+}
+
 /**
  * GET /api/subjects/{id}/graph-diff?from&to —— 两次评估的图结构差异。
  * from/to 必须是同一受试者的两个 assessmentId；

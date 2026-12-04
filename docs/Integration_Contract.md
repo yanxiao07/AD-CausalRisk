@@ -49,7 +49,7 @@ python_service/deepagent_contract.py负责输入校验和四阶段编排，demo_
 
 联调时从同一提交取得服务源码、契约和示例，避免混用不同版本。
 
-Java 业务接口见 [OpenAPI](../contracts/java-business.target.openapi.json)，共 157 个操作，含责任医生交接、患者说明模板与发布、七变量测试快照、研究项目与授权、批次验证预览/登记、冻结队列与双模型比较；V42 以 `validation_case_prediction` 保存同一档案、不同 artifact 的预测，使比较接口读取同一冻结病例集。患者结果由 Java 过滤，研究任务复核和患者说明发布分别记录。成功 Envelope 和 Python AgentResult 格式不同。
+Java 业务接口见 [OpenAPI](../contracts/java-business.target.openapi.json)，共 164 个操作，含责任医生交接、患者说明模板与发布、七变量测试快照、研究项目与授权、批次验证预览/登记、冻结队列、双模型比较、验证病例流转与医生工作台/care gap；V42 以 `validation_case_prediction` 保存同一档案、不同 artifact 的预测，使比较接口读取同一冻结病例集。患者结果由 Java 过滤，研究任务复核和患者说明发布分别记录。成功 Envelope 和 Python AgentResult 格式不同。
 
 动态研究宿主支持带 Bearer 身份的 `GET /api/research-table/v1/models`，返回启动时核验通过且已加载的模型规格、类型、清单和模型文件摘要。该路由不启动推理，不读取档案和快照。Java 管理员调用 `/api/system/research-models`，将宿主回应与仓库记录对应。早期宿主没有此路由时回报 `UNSUPPORTED`。
 

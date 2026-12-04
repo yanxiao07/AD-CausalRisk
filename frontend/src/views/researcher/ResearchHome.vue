@@ -21,6 +21,8 @@
       class="load-alert"
     />
 
+    <ValidationWorkflowTodos class="workflow-todos" />
+
     <div class="stats">
       <DataCard v-for="stat in stats" :key="stat.key" hover>
         <div class="stat">
@@ -128,6 +130,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import DataCard from '@/components/common/DataCard.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
+import ValidationWorkflowTodos from '@/components/assessment/ValidationWorkflowTodos.vue'
 import { listImportJobs } from '@/api/imports.js'
 import { listQualityChecks } from '@/api/qc.js'
 import { getResearchTaskSummary } from '@/api/research.js'

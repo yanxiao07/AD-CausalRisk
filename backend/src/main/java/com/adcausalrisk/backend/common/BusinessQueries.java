@@ -276,8 +276,13 @@ public class BusinessQueries {
                     default -> null;
                 };
         if (statusColumn != null && !text(filter, "status").isEmpty()) {
-            where += " AND " + statusColumn + "=?";
-            args.add(text(filter, "status"));
+            String status = text(filter, "status");
+            if (kind.equals("quality") && "ISSUES".equalsIgnoreCase(status)) {
+                where += " AND " + statusColumn + " IN ('WARN','BLOCKED')";
+            } else {
+                where += " AND " + statusColumn + "=?";
+                args.add(status);
+            }
         }
         if (kind.equals("assessments"))
             for (String key : List.of("reviewStatus", "riskLevel"))

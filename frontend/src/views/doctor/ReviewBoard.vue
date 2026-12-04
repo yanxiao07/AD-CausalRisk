@@ -128,6 +128,7 @@
     </template>
 
     <template v-else-if="isDoctor">
+        <ValidationWorkflowTodos />
         <DataCard padding="none">
           <div class="filter">
             <el-radio-group v-model="researchFilter" size="small" @change="loadResearch(1)">
@@ -390,6 +391,7 @@ import { Document, Refresh, WarningFilled } from '@element-plus/icons-vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import DataCard from '@/components/common/DataCard.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
+import ValidationWorkflowTodos from '@/components/assessment/ValidationWorkflowTodos.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import CausalGraph from '@/components/charts/CausalGraph.vue'
 import { getAssessment, getAssessmentTaskInput, listAssessments, reviewAssessment } from '@/api/assessments.js'
@@ -416,6 +418,7 @@ const subjectFilter = ref('')
 
 const view = computed(() => route.query.assessmentId || route.query.tab === 'legacy' ? 'legacy' : 'research')
 const researchFilter = ref('PENDING')
+const researchRiskFilter = ref('')
 const researchItems = ref([])
 const researchTotal = ref(0)
 const researchPage = ref(1)
@@ -628,18 +631,25 @@ let researchSeq = 0
 async function loadResearch(target = researchPage.value) {
   if (!isDoctor.value) return
   const seq = ++researchSeq
+  const highRiskOnly = researchRiskFilter.value === 'HIGH'
+  researchPageSize.value = highRiskOnly ? 100 : 20
   researchLoading.value = true
   researchError.value = ''
   try {
     const data = await listResearchReviews({
       status: researchFilter.value,
-      page: target,
+      page: highRiskOnly ? 1 : target,
       pageSize: researchPageSize.value
     })
     if (seq !== researchSeq) return
-    researchItems.value = Array.isArray(data?.items) ? data.items : []
-    researchTotal.value = Number(data?.total ?? researchItems.value.length)
-    researchPage.value = Number(data?.page ?? target)
+    const items = Array.isArray(data?.items) ? data.items : []
+    researchItems.value = highRiskOnly
+      ? items.filter((row) => Number(row?.result?.prediction?.adCif24m) >= 0.20)
+      : items
+    researchTotal.value = highRiskOnly
+      ? researchItems.value.length
+      : Number(data?.total ?? researchItems.value.length)
+    researchPage.value = highRiskOnly ? 1 : Number(data?.page ?? target)
   } catch (problem) {
     if (seq !== researchSeq) return
     researchItems.value = []
@@ -693,6 +703,7 @@ watch(view, async (section) => {
       router.replace({ name: 'ReportList' })
       return
     }
+    researchRiskFilter.value = String(route.query.riskLevel || '').toUpperCase() === 'HIGH' ? 'HIGH' : ''
     await loadResearch(1)
     const taskId = Number(route.query.taskId)
     if (Number.isSafeInteger(taskId) && taskId > 0) {
@@ -710,6 +721,10 @@ watch(view, async (section) => {
   const statusFromQuery = String(route.query.status || '').toUpperCase()
   if (['PENDING', 'ACKNOWLEDGED'].includes(statusFromQuery)) {
     filter.value = statusFromQuery
+  }
+  const riskFromQuery = String(route.query.riskLevel || '').toUpperCase()
+  if (['HIGH', 'MEDIUM', 'LOW'].includes(riskFromQuery)) {
+    riskFilter.value = riskFromQuery
   }
   await loadPage(1)
   // 深链：从任务页/档案抽屉带过来的评估 ID，直接打开该条复核（不依赖列表所在页）

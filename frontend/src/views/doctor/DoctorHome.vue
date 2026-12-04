@@ -1,7 +1,12 @@
 <template>
   <div class="doctor-home">
-    <PageHeader title="医生工作台" subtitle="查看负责的患者、评估报告和今日随访。" :terms="['review', 'followup']">
+    <PageHeader
+      title="医生工作台"
+      subtitle="今天需要处理的复核、随访、质控和报告，按负责档案聚合。"
+      :terms="['review', 'followup']"
+    >
       <template #extra>
+        <el-button @click="router.push('/subjects')">我的患者</el-button>
         <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
       </template>
     </PageHeader>
@@ -15,79 +20,57 @@
       class="load-alert"
     />
 
-    <div class="board">
-      <aside class="rail">
-        <button
-          v-for="metric in metrics"
-          :key="metric.key"
-          type="button"
-          class="metric-card"
-          :class="{ 'metric-card--primary': metric.primary }"
-          @click="metric.action"
-        >
-          <span class="metric-card__label">
-            <el-icon><component :is="metric.icon" /></el-icon>
-            {{ metric.label }}
+    <div v-if="loading && !workbench" class="queue-grid">
+      <el-skeleton v-for="n in 5" :key="n" :rows="4" animated class="queue-skeleton" />
+    </div>
+
+    <div v-else-if="workbench" class="queue-grid">
+      <section class="queue-card queue-card--risk">
+        <header class="queue-card__head">
+          <span class="queue-card__label"><el-icon><Warning /></el-icon>高危未复核</span>
+          <strong class="queue-card__count">{{ totalHighRisk }}</strong>
+        </header>
+        <p class="queue-card__hint">研究复核与旧规则复核分开统计，不混算。</p>
+        <div class="split-links">
+          <button type="button" class="split-link" @click="go(workbench.highRiskResearch.target)">
+            <span>研究复核</span><b>{{ workbench.highRiskResearch.count }}</b>
+          </button>
+          <button type="button" class="split-link" @click="go(workbench.highRiskLegacy.target)">
+            <span>旧规则复核</span><b>{{ workbench.highRiskLegacy.count }}</b>
+          </button>
+        </div>
+        <ul class="queue-items">
+          <li v-for="item in highRiskItems" :key="item.target">
+            <button type="button" @click="go(item.target)">
+              <span class="queue-items__main">{{ item.alias || item.subjectCode }}</span>
+              <span class="queue-items__side">{{ item.title }}</span>
+            </button>
+          </li>
+          <li v-if="!highRiskItems.length" class="queue-items__empty">当前没有高危未复核。</li>
+        </ul>
+      </section>
+
+      <section v-for="card in cards" :key="card.key" class="queue-card">
+        <header class="queue-card__head">
+          <span class="queue-card__label">
+            <el-icon><component :is="card.icon" /></el-icon>{{ card.label }}
           </span>
-          <strong class="metric-card__value">{{ loading ? '…' : (metric.value ?? '—') }}</strong>
-          <span class="metric-card__hint">{{ metric.hint }}</span>
-          <el-icon class="metric-card__arrow"><ArrowRight /></el-icon>
+          <strong class="queue-card__count">{{ card.queue.count }}</strong>
+        </header>
+        <p class="queue-card__hint">{{ card.hint }}</p>
+        <ul class="queue-items">
+          <li v-for="item in card.queue.items" :key="item.target + item.subjectId">
+            <button type="button" @click="go(item.target)">
+              <span class="queue-items__main">{{ item.alias || item.subjectCode }}</span>
+              <span class="queue-items__side">{{ item.detail || item.title }}</span>
+            </button>
+          </li>
+          <li v-if="!card.queue.items.length" class="queue-items__empty">{{ card.empty }}</li>
+        </ul>
+        <button type="button" class="queue-card__all" @click="go(card.queue.target)">
+          查看全部<el-icon><ArrowRight /></el-icon>
         </button>
-      </aside>
-
-      <main class="feed">
-        <section class="panel">
-          <header class="panel__head">
-            <div>
-              <h2>患者评估</h2>
-              <p>从患者档案查看资料是否齐备、提交评估申请或查看结果。</p>
-            </div>
-            <el-button text type="primary" @click="router.push('/subjects')">打开我的患者</el-button>
-          </header>
-          <div class="assessment-links">
-            <el-button @click="router.push('/reviews')">报告复核</el-button>
-            <el-button @click="router.push('/reports')">评估报告</el-button>
-          </div>
-        </section>
-
-        <section class="panel">
-          <header class="panel__head">
-            <div>
-              <h2>今日随访</h2>
-              <p>按计划时间排列；逾期的会标红。</p>
-            </div>
-            <el-button text type="primary" @click="goFollowUps">查看全部随访</el-button>
-          </header>
-
-          <p v-if="overdueTotal > 0" class="followup-warning">
-            另有 {{ overdueTotal }} 条随访已逾期，请尽快确认。
-          </p>
-
-          <div v-if="followups.length" class="followup-list">
-            <div v-for="item in followups" :key="item.id ?? `${item.subjectId}-${item.scheduledAt}`" class="followup-row">
-              <div class="followup-row__time">{{ formatTime(item.scheduledAt) }}</div>
-              <div class="followup-row__main">
-                <strong>{{ item.subjectAlias || item.subjectCode || `受试者 ${item.subjectId}` }}</strong>
-                <span>
-                  {{ item.subjectCode || '—' }}
-                  <template v-if="item.purpose"> · {{ item.purpose }}</template>
-                </span>
-              </div>
-              <el-tag size="small" :type="statusTag(item.status)" effect="plain">
-                {{ statusLabel(item.status) }}
-              </el-tag>
-            </div>
-          </div>
-
-          <EmptyState
-            v-else-if="!loading"
-            title="今天没有待处理随访"
-            description="随访计划为空或今日没有到期安排；可前往「随访计划」查看全部安排。"
-            :icon="Timer"
-          />
-          <el-skeleton v-else :rows="3" animated />
-        </section>
-      </main>
+      </section>
     </div>
   </div>
 </template>
@@ -95,95 +78,92 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowRight, Refresh, Timer, User } from '@element-plus/icons-vue'
+import {
+  ArrowRight,
+  DocumentChecked,
+  FirstAidKit,
+  Refresh,
+  Timer,
+  Warning,
+  WarningFilled
+} from '@element-plus/icons-vue'
 import PageHeader from '@/components/common/PageHeader.vue'
-import { CARE_WORKFLOW } from '@/utils/researchResults.js'
-import EmptyState from '@/components/common/EmptyState.vue'
-import { listFollowUpsPaged } from '@/api/followups.js'
-import { listSubjects } from '@/api/subjects.js'
+import { getDoctorWorkbench } from '@/api/dashboard.js'
 import { formatDateTime } from '@/utils/datetime.js'
 
 const router = useRouter()
 const loading = ref(true)
 const loadError = ref('')
-const followups = ref([])
-const todayTotal = ref(0)
-const overdueTotal = ref(0)
-const subjectTotal = ref(null)
+const workbench = ref(null)
 
-const metrics = computed(() => [
+const totalHighRisk = computed(
+  () =>
+    Number(workbench.value?.highRiskResearch?.count || 0) +
+    Number(workbench.value?.highRiskLegacy?.count || 0)
+)
+
+const highRiskItems = computed(() => [
+  ...(workbench.value?.highRiskResearch?.items || []),
+  ...(workbench.value?.highRiskLegacy?.items || [])
+].slice(0, 4))
+
+const cards = computed(() => [
   {
-    key: 'subjects',
-    label: '我的患者',
-    value: subjectTotal.value,
-    hint: '目前负责的档案',
-    icon: User,
-    primary: true,
-    action: () => router.push('/subjects')
+    key: 'followUps',
+    label: '随访逾期',
+    icon: Timer,
+    queue: workbench.value?.followUpOverdue || emptyQueue('followUpOverdue'),
+    hint: '按 Asia/Shanghai 日界，昨天及更早到期未处理。',
+    empty: '没有逾期随访。'
   },
   {
-    key: 'followups',
-    label: '今日随访',
-    value: todayTotal.value,
-    hint: overdueTotal.value ? `另有 ${overdueTotal.value} 条逾期` : '今日到期',
-    icon: Timer,
-    action: goFollowUps
+    key: 'quality',
+    label: '质控异常',
+    icon: FirstAidKit,
+    queue: workbench.value?.qualityExceptions || emptyQueue('qualityExceptions'),
+    hint: '当前负责档案的最新质控为需关注或阻断。',
+    empty: '没有质控异常。'
+  },
+  {
+    key: 'reports',
+    label: '报告待签字',
+    icon: DocumentChecked,
+    queue: workbench.value?.reportsUnsigned || emptyQueue('reportsUnsigned'),
+    hint: '结果已确认，但还没有发布给患者的说明。',
+    empty: '没有待签字报告。'
+  },
+  {
+    key: 'failures',
+    label: '评估失败/宿主不可用',
+    icon: WarningFilled,
+    queue: workbench.value?.failedAssessments || emptyQueue('failedAssessments'),
+    hint: '评估任务失败，需检查输入或评估服务。',
+    empty: '没有失败任务。'
   }
 ])
 
-const statusLabels = {
-  PLANNED: '计划中',
-  COMPLETED: '已完成',
-  CANCELLED: '已取消'
-}
-const statusTags = {
-  PLANNED: 'primary',
-  COMPLETED: 'success',
-  CANCELLED: 'info'
+function emptyQueue(key) {
+  return { key, count: 0, items: [], target: '' }
 }
 
-function statusLabel(status) {
-  return statusLabels[status] || status || '—'
+function go(target) {
+  if (target) router.push(target)
 }
 
-function statusTag(status) {
-  return statusTags[status] || 'info'
-}
-
-function formatTime(value) {
-  if (!value) return '时间待定'
-  return formatDateTime(value)
+function formatItemTime(value) {
+  return value ? formatDateTime(value) : ''
 }
 
 async function load() {
   loading.value = true
   loadError.value = ''
-  const [subjects, today, overdue] = await Promise.allSettled([
-    listSubjects({ page: 1, pageSize: 1, dataScope: CARE_WORKFLOW }),
-    listFollowUpsPaged({ page: 1, pageSize: 6, due: 'today' }),
-    listFollowUpsPaged({ page: 1, pageSize: 1, due: 'overdue' })
-  ])
-
-  const failed = [subjects, today, overdue].filter(
-    (item) => item.status === 'rejected'
-  )
-  if (failed.length === 3) {
-    loadError.value = '工作台数据读取失败，请稍后刷新重试。'
-  } else if (failed.length > 0) {
-    loadError.value = '部分数据读取失败，已展示可用的内容。'
+  try {
+    workbench.value = await getDoctorWorkbench({ limit: 5 })
+  } catch (problem) {
+    loadError.value = problem?.message || '工作台待办读取失败，请稍后刷新重试。'
+  } finally {
+    loading.value = false
   }
-
-  if (subjects.status === 'fulfilled') subjectTotal.value = Number(subjects.value?.total ?? 0)
-  if (today.status === 'fulfilled') {
-    followups.value = Array.isArray(today.value?.items) ? today.value.items : []
-    todayTotal.value = Number(today.value?.total ?? followups.value.length)
-  }
-  if (overdue.status === 'fulfilled') overdueTotal.value = Number(overdue.value?.total ?? 0)
-  loading.value = false
-}
-
-function goFollowUps() {
-  router.push('/followups')
 }
 
 onMounted(load)
@@ -193,201 +173,197 @@ onMounted(load)
 .doctor-home {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 }
-
-.assessment-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.assessment-links .el-button { margin: 0; min-height: 44px; }
 
 .load-alert {
   border-radius: var(--r-lg);
 }
 
-.board {
+.queue-grid {
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
 }
 
-.rail {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  position: sticky;
-  top: 16px;
-}
-
-.metric-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 16px 18px;
-  text-align: left;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow-card);
-  cursor: pointer;
-  transition: border-color var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
-}
-
-.metric-card:hover {
-  border-color: rgba(10, 115, 173, 0.3);
-  box-shadow: var(--shadow-hover);
-}
-
-.metric-card--primary {
-  border-color: rgba(10, 115, 173, 0.28);
-  background: linear-gradient(135deg, #ffffff 0%, #f1fbff 100%);
-}
-
-.metric-card__label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.metric-card__value {
-  font-family: var(--font-display);
-  font-size: 30px;
-  line-height: 1.05;
-  font-weight: 700;
-  color: var(--ink);
-}
-
-.metric-card__hint {
-  font-size: 11px;
-  color: var(--soft);
-}
-
-.metric-card__arrow {
-  position: absolute;
-  right: 14px;
-  top: 16px;
-  font-size: 12px;
-  color: var(--soft);
-}
-
-.feed {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-
-.panel {
+.queue-skeleton {
   padding: 18px;
   background: #fff;
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
+}
+
+.queue-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 18px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
   box-shadow: var(--shadow-card);
 }
 
-.panel__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 14px;
+.queue-card--risk {
+  grid-column: span 2;
+  background: linear-gradient(135deg, #fff 0%, #fff8f6 100%);
+  border-color: rgba(198, 40, 40, 0.18);
 }
 
-.panel__head h2 {
-  margin: 0;
-  font-size: 16px;
+.queue-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.queue-card__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--ink);
 }
 
-.panel__head p {
-  margin: 4px 0 0;
-  font-size: 12px;
+.queue-card__count {
+  font-family: var(--font-display);
+  font-size: 30px;
+  line-height: 1;
+  color: var(--ink);
+}
+
+.queue-card--risk .queue-card__count {
+  color: #b42318;
+}
+
+.queue-card__hint {
+  margin: 0;
   color: var(--muted);
-}
-
-.followup-warning {
-  margin: 0 0 12px;
-  padding: 8px 12px;
-  border-radius: var(--r-md);
-  background: #fff7ed;
-  color: #b45309;
   font-size: 12px;
+  line-height: 1.5;
 }
 
-.followup-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.followup-row {
+.split-links {
   display: grid;
-  grid-template-columns: 140px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-  padding: 10px 2px;
-  border-top: 1px solid var(--line);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
-.followup-row:first-child {
-  border-top: 0;
-}
-
-.followup-row__time {
-  color: var(--muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.followup-row__main {
+.split-link {
   display: flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  cursor: pointer;
+  text-align: left;
+}
+
+.split-link span {
+  font-size: 12px;
+}
+
+.split-link b {
+  color: #b42318;
+  font-size: 18px;
+}
+
+.queue-items {
+  display: flex;
+  min-height: 0;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.queue-items li {
   min-width: 0;
 }
 
-.followup-row__main strong {
-  font-size: 13px;
+.queue-items button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 2px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+  text-align: left;
+}
+
+.queue-items button:hover .queue-items__main {
+  color: var(--brand);
+}
+
+.queue-items__main {
+  overflow: hidden;
   color: var(--ink);
-  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.followup-row__main span {
+.queue-items__side {
+  overflow: hidden;
+  max-width: 52%;
+  color: var(--muted);
   font-size: 11px;
-  color: var(--soft);
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-@media (max-width: 960px) {
-  .board {
+.queue-items__empty {
+  padding: 9px 2px;
+  color: var(--soft);
+  font-size: 12px;
+}
+
+.queue-card__all {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 4px 0;
+  color: var(--brand);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .queue-grid {
     grid-template-columns: 1fr;
   }
 
-  .rail {
-    position: static;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .queue-card--risk {
+    grid-column: auto;
   }
 }
 
-@media (max-width: 640px) {
-  .rail {
-    grid-template-columns: 1fr;
+@media (max-width: 480px) {
+  .queue-items button {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 2px;
   }
 
-  .followup-row {
-    grid-template-columns: 1fr auto;
-  }
-
-  .followup-row__time {
-    grid-column: 1 / -1;
+  .queue-items__side {
+    max-width: 100%;
   }
 }
 </style>

@@ -163,6 +163,13 @@
           </el-descriptions-item>
         </el-descriptions>
 
+            <CareGapCard
+              v-if="selected"
+              :subject-id="selected.id"
+              class="drawer__section"
+              @action="handleCareGapAction"
+            />
+
             <section v-if="userStore.hasRole('DOCTOR') && canEditSubject" class="drawer__section onboarding">
               <h3>档案资料</h3>
               <p v-if="!timelineLoading">已保存 {{ visits.length }} 条访视。质控读取档案里的访视和特征。</p>
@@ -209,6 +216,14 @@
                 @click="openEditSubject"
               >
                 编辑档案
+              </el-button>
+              <el-button
+                v-if="doctorView && canEditSubject"
+                size="small"
+                :icon="Flag"
+                @click="validationCandidateOpen = true"
+              >
+                标记为验证病例
               </el-button>
               <el-button
                 v-if="showLegacy && !doctorView"
@@ -698,6 +713,12 @@
       </template>
     </el-dialog>
 
+    <DoctorValidationCandidateDialog
+      v-model="validationCandidateOpen"
+      :subject="selected"
+      @created="validationCandidateOpen = false"
+    />
+
     <FollowUpDialog
       v-if="selected"
       v-model="followUpDialogOpen"
@@ -785,6 +806,7 @@ import {
   DocumentAdd,
   EditPen,
   FirstAidKit,
+  Flag,
   Loading,
   Refresh,
   Search,
@@ -818,6 +840,8 @@ import { listFollowUps } from '@/api/followups.js'
 import { listResearchReports } from '@/api/research.js'
 import ResearchScopeSelect from '@/components/assessment/ResearchScopeSelect.vue'
 import ValidationFollowUp from '@/components/assessment/ValidationFollowUp.vue'
+import CareGapCard from '@/components/doctor/CareGapCard.vue'
+import DoctorValidationCandidateDialog from '@/components/doctor/DoctorValidationCandidateDialog.vue'
 import { CARE_WORKFLOW, CONSTRUCTED_VALIDATION, CONTROLLED_RESEARCH, researchScope, subjectResearchScope } from '@/utils/researchResults.js'
 import { getPatientOnboardingStatus, onboardingQualityLabel, requestPatientAccount } from '@/api/patientAccountRequests.js'
 import {
@@ -861,6 +885,7 @@ const followUpDialogOpen = ref(false)
 // ---- 档案维护：新建 / 编辑 / 补录 / 图谱对比 ----
 const subjectFormOpen = ref(false)
 const archiveIntakeOpen = ref(false)
+const validationCandidateOpen = ref(false)
 const subjectFormMode = ref('create')
 const visitDialogOpen = ref(false)
 const visitInitial = ref(null)
@@ -1002,6 +1027,20 @@ function openFeatureRecord(code = '') {
   featureInitial.value = code
   drawerTab.value = 'records'
   featureDialogOpen.value = true
+}
+
+function handleCareGapAction(action) {
+  const type = String(action?.type || '')
+  if (type === 'ADD_FEATURE_APOE') return openFeatureRecord('APOE_E4_COUNT')
+  if (type === 'ADD_FEATURE_MRI') return openFeatureRecord('MRI_HIPPOCAMPUS_L')
+  if (type === 'ADD_VISIT') return openVisitRecord()
+  if (type === 'SCHEDULE_FOLLOW_UP') {
+    followUpDialogOpen.value = true
+    return
+  }
+  if (type === 'OPEN_RESEARCH_REVIEW' || type === 'OPEN_LEGACY_REVIEW') {
+    drawerTab.value = 'research'
+  }
 }
 
 function openTestIntake(view) {

@@ -62,12 +62,22 @@
         <el-table-column label="24 个月结局" min-width="128">
           <template #default="{ row }">{{ outcomeLabels[row.outcome24m] }}</template>
         </el-table-column>
+        <el-table-column label="流转" width="90" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openWorkflow(row)">流转</el-button>
+          </template>
+        </el-table-column>
       </el-table>
       <el-pagination v-if="result.total > result.pageSize" class="pager" layout="prev, pager, next"
         :current-page="page" :page-size="result.pageSize" :total="result.total" @current-change="load" />
     </template>
   </DataCard>
   <ValidationRun v-if="canRead && result" :revision="revision" :page-cases="result.items" />
+  <ValidationWorkflowPanel
+    v-model="workflowOpen"
+    :enrollment-id="workflowEnrollmentId"
+    @changed="load(page)"
+  />
 </template>
 
 <script setup>
@@ -76,6 +86,7 @@ import { ElMessageBox } from 'element-plus'
 import DataCard from '@/components/common/DataCard.vue'
 import BatchValidationGrant from '@/components/assessment/BatchValidationGrant.vue'
 import ValidationRun from '@/components/assessment/ValidationRun.vue'
+import ValidationWorkflowPanel from '@/components/assessment/ValidationWorkflowPanel.vue'
 import { grantValidationCase, listValidationCases, revokeValidationCase } from '@/api/validationCohort.js'
 import { useUserStore } from '@/stores/user.js'
 
@@ -93,6 +104,8 @@ const error = ref('')
 const result = ref(null)
 const page = ref(1)
 const revision = ref(0)
+const workflowOpen = ref(false)
+const workflowEnrollmentId = ref('')
 const paired = computed(() => result.value?.items.filter(row => row.adRisk != null && row.outcome24m !== 'UNKNOWN').length ?? 0)
 const percent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 2 })
 const predictionLabels = { PENDING: '待预测', BLOCKED: '质控阻断', FAILED: '预测失败', OUTCOME_UNKNOWN: '任务结果待确认', COMPLETED: '概率不可用' }
@@ -114,6 +127,11 @@ async function load(target) {
   } finally {
     loading.value = false
   }
+}
+
+function openWorkflow(row) {
+  workflowEnrollmentId.value = row.caseCode
+  workflowOpen.value = true
 }
 
 async function saveGrant(revoke) {

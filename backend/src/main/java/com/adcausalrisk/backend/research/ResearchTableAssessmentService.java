@@ -1429,6 +1429,11 @@ class ResearchTableAssessmentService {
     }
 
     ReviewQueue reports(String status, int page, int pageSize, String dataScope, Long subjectId, AppUserPrincipal principal) {
+        return reports(status, page, pageSize, dataScope, subjectId, null, principal);
+    }
+
+    ReviewQueue reports(String status, int page, int pageSize, String dataScope, Long subjectId,
+                        String publication, AppUserPrincipal principal) {
         ReportScope scope = reportScope(principal);
         int safePage = Math.max(1, page);
         int safeSize = Math.max(1, Math.min(100, pageSize));
@@ -1439,13 +1444,24 @@ class ResearchTableAssessmentService {
         params.addAll(scope.params());
         if (dataScope != null) params.add(dataScope);
         if (subjectId != null) params.add(subjectId);
+        String publicationFilter = "";
+        if ("UNSIGNED".equalsIgnoreCase(publication)) {
+            publicationFilter = """
+                     AND t.status='COMPLETED' AND t.review_status='CONFIRMED'
+                     AND NOT EXISTS (
+                       SELECT 1 FROM patient_research_publication p
+                       WHERE p.task_id=t.id AND p.action='PUBLISHED'
+                         AND p.id=(SELECT MAX(p2.id) FROM patient_research_publication p2 WHERE p2.task_id=t.id)
+                     )
+                    """;
+        }
         String from = """
                 FROM research_table_task t
                 JOIN research_table_snapshot s ON s.id=t.snapshot_id
                 JOIN subject sub ON sub.id=s.subject_id
                 WHERE 1=1
                 """ + statusFilter + scope.filter() + (dataScope == null ? "" : " AND s.data_scope=?")
-                        + (subjectId == null ? "" : " AND s.subject_id=?");
+                        + (subjectId == null ? "" : " AND s.subject_id=?") + publicationFilter;
         Long total = jdbc.queryForObject("SELECT COUNT(*) " + from, Long.class, params.toArray());
         String select = """
                 SELECT t.id,t.snapshot_id,t.run_id,t.status,t.error_code,t.result_json,t.created_at,t.updated_at,

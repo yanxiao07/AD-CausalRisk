@@ -1,0 +1,178 @@
+package com.adcausalrisk.backend.research;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.adcausalrisk.backend.subject.SubjectRepository;
+import com.adcausalrisk.backend.subject.entity.Subject;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class ValidationWorkflowApiTest {
+    private static final String PASSWORD = "DemoPass!2026";
+    private static final String PROJECT = "WF-API-TEST";
+    private static final String SUBJECT_CODE = "WF-API-SUBJECT";
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private ObjectMapper json;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private SubjectRepository subjects;
+
+    private Long subjectId;
+    private Long adminId;
+    private Long researcherId;
+    private Long doctorId;
+
+    @BeforeEach
+    void setUp() {
+        clean();
+        adminId = idOf("admin");
+        researcherId = idOf("researcher");
+        doctorId = idOf("doctor");
+        subjectId = subjects.save(new Subject(SUBJECT_CODE, "流程验证档案", Subject.Status.ACTIVE,
+                "care-wf-api", Instant.now())).getId();
+        jdbc.update("""
+                INSERT INTO subject_permission (subject_id,user_id,permission_type)
+                VALUES (?,?,'MANAGE')
+                """, subjectId, doctorId);
+        jdbc.update("""
+                INSERT INTO research_project
+                    (project_code,name,status,ethics_ref,approval_expires_at,created_by,created_at,updated_at)
+                VALUES (?,?,'ACTIVE','ETHICS-WF',?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                """, PROJECT, "流程测试项目", LocalDate.now().plusYears(1), adminId);
+        jdbc.update("""
+                INSERT INTO research_project_member
+                    (project_code,user_id,member_role,active,added_by,added_at)
+                VALUES (?,?,'RESEARCHER',TRUE,?,CURRENT_TIMESTAMP)
+                """, PROJECT, researcherId, adminId);
+    }
+
+    @AfterEach
+    void clean() {
+        jdbc.update("DELETE FROM validation_workflow_event WHERE enrollment_id IN "
+                + "(SELECT id FROM validation_cohort_enrollment WHERE project_code=?)", PROJECT);
+        jdbc.update("DELETE FROM validation_cohort_enrollment WHERE project_code=?", PROJECT);
+        jdbc.update("DELETE FROM research_project_member WHERE project_code=?", PROJECT);
+        jdbc.update("DELETE FROM research_project WHERE project_code=?", PROJECT);
+        jdbc.update("DELETE FROM subject_permission WHERE subject_id IN (SELECT id FROM subject WHERE subject_code=?)",
+                SUBJECT_CODE);
+        jdbc.update("DELETE FROM subject WHERE subject_code=?", SUBJECT_CODE);
+    }
+
+    @Test
+    void adminAuthorizesPendingCaseAndCreatesResearcherTodo() throws Exception {
+        String enrollmentId = enrollment("PENDING_ADMIN");
+        MockHttpSession admin = login("admin");
+
+        mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
+                        .session(admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(comment("AUTHORIZE", "管理员核对批件")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("AUTHORIZED"))
+                .andExpect(jsonPath("$.data.history[0].action").value("AUTHORIZE"))
+                .andExpect(jsonPath("$.data.history[0].nextRole").value("RESEARCHER"));
+
+        MockHttpSession researcher = login("researcher");
+        MvcResult todos = mockMvc.perform(get("/api/research/validation-cohort/workflow/todos")
+                        .session(researcher))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode data = json.readTree(todos.getResponse().getContentAsString()).path("data");
+        assertThat(data.toString()).contains(enrollmentId).contains("START");
+    }
+
+    @Test
+    void doctorClosesCaseAfterReviewAndWritesAudit() throws Exception {
+        String enrollmentId = enrollment("DOCTOR_REVIEW");
+        MockHttpSession doctor = login("doctor");
+
+        mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
+                        .session(doctor)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(comment("CLOSE", "复核完成，无异议")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CLOSED"))
+                .andExpect(jsonPath("$.data.history[0].actorId").value(doctorId));
+
+        Integer audits = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM audit_log WHERE event_type='VALIDATION_WORKFLOW_CLOSE'", Integer.class);
+        assertThat(audits).isPositive();
+    }
+
+    @Test
+    void invalidTransitionIsRejectedWith400() throws Exception {
+        String enrollmentId = enrollment("PENDING_ADMIN");
+        mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
+                        .session(login("admin"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(comment("CLOSE", "wrong state")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void nonOwnerResearcherCannotStartAnotherResearchersCase() throws Exception {
+        String enrollmentId = enrollment("AUTHORIZED");
+        jdbc.update("UPDATE validation_cohort_enrollment SET researcher_id=? WHERE id=?",
+                idOf("research_doctor"), enrollmentId);
+        mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
+                        .session(login("researcher"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(comment("START", "attempt")))
+                .andExpect(status().isForbidden());
+    }
+
+    private String enrollment(String status) {
+        String id = java.util.UUID.randomUUID().toString();
+        jdbc.update("""
+                INSERT INTO validation_cohort_enrollment
+                    (id,project_code,subject_id,researcher_id,authorization_ref,granted_by,granted_at,
+                     review_status,workflow_status)
+                VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP,'APPROVED',?)
+                """, id, PROJECT, subjectId, researcherId, "ETHICS-WF", adminId, status);
+        return id;
+    }
+
+    private String comment(String action, String comment) throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("action", action);
+        body.put("comment", comment);
+        return json.writeValueAsString(body);
+    }
+
+    private Long idOf(String username) {
+        return jdbc.queryForObject("SELECT id FROM sys_user WHERE username=?", Long.class, username);
+    }
+
+    private MockHttpSession login(String username) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("username", username, "password", PASSWORD))))
+                .andExpect(status().isOk())
+                .andReturn();
+        return (MockHttpSession) result.getRequest().getSession(false);
+    }
+}

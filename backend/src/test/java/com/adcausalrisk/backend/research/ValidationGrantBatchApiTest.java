@@ -1,6 +1,7 @@
 package com.adcausalrisk.backend.research;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -83,10 +84,15 @@ class ValidationGrantBatchApiTest {
     @AfterEach
     void clean() {
         jdbc.update("DELETE FROM validation_grant_batch WHERE project_code=?", PROJECT);
+        jdbc.update("""
+                DELETE FROM validation_workflow_event
+                WHERE enrollment_id IN (SELECT id FROM validation_cohort_enrollment WHERE project_code=?)
+                """, PROJECT);
         jdbc.update("DELETE FROM validation_cohort_enrollment WHERE project_code=?", PROJECT);
         jdbc.update("DELETE FROM patient_consent_record WHERE subject_id IN (?,?)", subjectId, secondSubjectId);
         jdbc.update("DELETE FROM validation_case_prediction WHERE subject_id IN (?,?)", subjectId, secondSubjectId);
         jdbc.update("DELETE FROM research_table_snapshot WHERE subject_id IN (?,?)", subjectId, secondSubjectId);
+        jdbc.update("DELETE FROM subject_permission WHERE subject_id IN (?,?)", subjectId, secondSubjectId);
         jdbc.update("DELETE FROM research_project_member WHERE project_code=?", PROJECT);
         jdbc.update("DELETE FROM research_project WHERE project_code=?", PROJECT);
         jdbc.update("DELETE FROM subject WHERE id IN (?,?)", subjectId, secondSubjectId);
@@ -217,6 +223,59 @@ class ValidationGrantBatchApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(previewRequest(List.of(SUBJECT_CODE), List.of("researcher")))))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void doctorCanMarkCandidateAndAdminReceivesDraftTodo() throws Exception {
+        consent(subjectId, true, true);
+        jdbc.update("INSERT INTO subject_permission(subject_id,user_id,permission_type) VALUES(?,?,'MANAGE')",
+                subjectId, doctorId);
+        MockHttpSession doctor = login("doctor");
+
+        JsonNode options = body(mockMvc.perform(get("/api/doctor/validation-candidates/options")
+                        .session(doctor))
+                .andExpect(status().isOk()).andReturn()).path("data");
+        assertThat(options.toString()).contains(PROJECT);
+
+        JsonNode candidate = body(mockMvc.perform(post("/api/doctor/validation-candidates")
+                        .session(doctor)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "subjectId", subjectId,
+                                "projectCode", PROJECT,
+                                "researcherId", researcherId,
+                                "note", "门诊发现认知下降"))))
+                .andExpect(status().isOk())
+                .andReturn()).path("data");
+        assertThat(candidate.path("status").asText()).isEqualTo("DRAFT");
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM validation_workflow_event
+                WHERE enrollment_id=? AND action='CREATE' AND to_status='DRAFT'
+                """, Integer.class, candidate.path("enrollmentId").asText())).isEqualTo(1);
+
+        JsonNode todos = body(mockMvc.perform(get("/api/research/validation-cohort/workflow/todos")
+                        .session(login("admin")))
+                .andExpect(status().isOk()).andReturn()).path("data");
+        assertThat(todos.toString()).contains(candidate.path("enrollmentId").asText());
+    }
+
+    @Test
+    void doctorCannotMarkCandidateWithoutResearchConsent() throws Exception {
+        jdbc.update("INSERT INTO subject_permission(subject_id,user_id,permission_type) VALUES(?,?,'MANAGE')",
+                secondSubjectId, doctorId);
+        mockMvc.perform(post("/api/doctor/validation-candidates")
+                        .session(login("doctor"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of(
+                                "subjectId", secondSubjectId,
+                                "projectCode", PROJECT,
+                                "researcherId", researcherId,
+                                "note", "无同意不应登记"))))
+                .andExpect(status().isBadRequest());
+    }
+
+    private JsonNode body(MvcResult result) throws Exception {
+        return objectMapper.readTree(result.getResponse().getContentAsString());
     }
 
     private JsonNode preview(MockHttpSession admin, List<String> subjects, List<String> researchers) throws Exception {

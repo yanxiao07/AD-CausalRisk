@@ -237,10 +237,11 @@ public class ResearchTableAssessmentController {
                                @RequestParam(defaultValue = "20") int pageSize,
                                @RequestParam(required = false) String dataScope,
                                @RequestParam(required = false) Long subjectId,
+                               @RequestParam(required = false) String publication,
                                Authentication auth) {
         if (subjectId != null && subjectId <= 0) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         return Envelope.success(service.reports(status, page, pageSize,
-                reportDataScope(dataScope), subjectId, (AppUserPrincipal) auth.getPrincipal()));
+                reportDataScope(dataScope), subjectId, publication, (AppUserPrincipal) auth.getPrincipal()));
     }
 
     @GetMapping("/reviews")

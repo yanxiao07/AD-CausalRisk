@@ -11,3 +11,8 @@ import request from './request.js'
 export function getDashboardSummary() {
   return request.get('/dashboard/summary')
 }
+
+/** GET /api/doctor/workbench —— 医生今日待办五组队列。 */
+export function getDoctorWorkbench(params = {}) {
+  return request.get('/doctor/workbench', { params })
+}

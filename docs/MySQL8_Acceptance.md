@@ -1,10 +1,20 @@
 # MySQL 8 专用测试库验收
 
-本页服务历史需求 V3.2 的数据库和历史恢复验收。仓库以 MySQL 8 为目标，默认 CI 使用 H2。下列步骤只面向专用 MySQL 8 测试实例和公开构造数据；**V1–V42 fresh、V41→V42 升级、备份恢复与租约恢复演练均已在隔离实例执行**。生产部署、真实评估中途杀进程与生产备份策略仍未验收。不要使用现有业务库或将测试库地址提交进 Git。
+本页服务历史需求 V3.2 的数据库和历史恢复验收。仓库以 MySQL 8 为目标，默认 CI 使用 H2。下列步骤只面向专用 MySQL 8 测试实例和公开构造数据；**V1–V44 fresh、V43→V44 升级、备份恢复与租约恢复演练均已在隔离实例执行**。生产部署、真实评估中途杀进程与生产备份策略仍未验收。不要使用现有业务库或将测试库地址提交进 Git。
 
 **V42 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V42 fresh** 与 **V41→V42 升级**；`validation_case_prediction` 的主键、`(subject_id,artifact_sha256,snapshot_id)` 唯一约束、subject/snapshot 外键、索引与 Hibernate `validate` 均通过。
 
+**V43/V44 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V44 fresh** 与 **V42→V44 升级**；`validation_cohort_enrollment.workflow_status`、`validation_workflow_event` 的主键、外键、索引、CHECK 与 Hibernate `validate` 均通过。生产部署、真实进程中断演练仍待补做。
+
 **V41 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V41 fresh** 与 **V40→V41 升级**；`research_cohort_version` / `research_cohort_case` 的主键、外键、唯一约束、`validation_follow_up` 的失访列与 Hibernate `validate` 均通过。上线前仍需按生产参数复跑部署与备份恢复。
+
+## V44 增量（2026-12-04）
+
+- 隔离实例：MySQL **8.0.46**，独立临时 datadir，端口 13312；未连接现有 MySQL80 服务或业务库。
+- Fresh：`adcr_v44_fresh` 启动当前 jar，Flyway 成功应用 **V1–V44**（44 migrations），`flyway_schema_history` 到 v44、全部 success，Hibernate `validate` 通过并记录 `Started BackendApplication`。
+- Upgrade：`adcr_v44_upgrade` 先以 `SPRING_FLYWAY_TARGET=42`、`SPRING_JPA_HIBERNATE_DDL_AUTO=none` 到 V42；再正常启动，仅应用 **V43/V44** 两个迁移，v44 `validate` 通过并启动成功。
+- Schema 核对：`validation_workflow_event(id,enrollment_id,from_status,to_status,action,actor_id,comment,next_role,created_at)` 主键、enrollment/actor 外键、状态 CHECK、enrollment/next_role 索引均存在；`validation_cohort_enrollment.workflow_status` 存在。
+- 范围限制：V44 的 fresh/upgrade 已验收；V44 之后的备份恢复、生产部署与真实进程中断演练仍未执行。
 
 ## V42 增量（2026-12-03）
 

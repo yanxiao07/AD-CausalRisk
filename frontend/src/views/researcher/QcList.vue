@@ -197,6 +197,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Checked, Refresh, Search, WarningFilled } from '@element-plus/icons-vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -206,11 +207,12 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import { listQualityChecks } from '@/api/qc.js'
 import { batchResearchSnapshots } from '@/api/research.js'
 
+const route = useRoute()
 const items = ref([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
-const status = ref('')
+const status = ref(String(route.query.status || '').toUpperCase())
 const keyword = ref('')
 const subjectFilter = ref('')
 const loading = ref(true)

@@ -221,6 +221,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Refresh, Timer, User, WarningFilled } from '@element-plus/icons-vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -232,6 +233,7 @@ import { listSubjects } from '@/api/subjects.js'
 import { declineReschedule, listFollowUps, listFollowUpsPaged, updateFollowUp } from '@/api/followups.js'
 import { downloadCsv } from '@/utils/csv.js'
 
+const route = useRoute()
 const view = ref('BY_SUBJECT')
 
 const subjects = ref([])
@@ -468,6 +470,11 @@ function reload() {
 
 onMounted(async () => {
   await loadSubjects()
+  if (String(route.query.view || '').toUpperCase() === 'ALL') {
+    view.value = 'ALL'
+    due.value = String(route.query.due || '')
+    await loadAll(1)
+  }
 })
 </script>
 

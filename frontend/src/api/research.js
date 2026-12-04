@@ -184,9 +184,9 @@ export function reviewResearchTask(taskId, { decision, comment }) {
  * GET /api/research/table-assessment-tasks/reports?status&page&pageSize
  * 统一研究验证报告列表：医生按档案授权、研究员按本人任务。
  */
-export function listResearchReports({ status = 'ALL', page = 1, pageSize = 20, dataScope, subjectId } = {}) {
+export function listResearchReports({ status = 'ALL', page = 1, pageSize = 20, dataScope, subjectId, publication } = {}) {
   return request.get('/research/table-assessment-tasks/reports', {
-    params: { status, page, pageSize, dataScope, subjectId },
+    params: { status, page, pageSize, dataScope, subjectId, publication },
     silent: true
   })
 }
