@@ -23,6 +23,16 @@
               :aria-describedby="errors.alias ? 'intake-alias-error' : undefined" @input="clearError('alias')" />
             <span v-if="errors.alias" id="intake-alias-error" class="field-error">{{ errors.alias }}</span>
           </label>
+          <label>
+            性别（可选）
+            <select v-model="draft.sex" :disabled="busy || !!archive" aria-label="性别">
+              <option value="">未提供</option>
+              <option value="FEMALE">女</option>
+              <option value="MALE">男</option>
+              <option value="OTHER">其他</option>
+              <option value="UNKNOWN">不详</option>
+            </select>
+          </label>
         </div>
         <p v-if="archive" class="success">已建档 {{ archive.subjectCode }}</p>
       </fieldset>
@@ -166,7 +176,7 @@ const notice = ref('')
 const noticeError = ref(false)
 const quality = ref(null)
 const reportsOpen = ref(false)
-const draft = reactive({ code: '', alias: '' })
+const draft = reactive({ code: '', alias: '', sex: '' })
 const visit = reactive({ date: '', source: '', mmse: '', moca: '', cdrSb: '', missingReason: '' })
 const modelInputs = ref(newVisitModelDraft())
 const codes = Object.keys(featureFields)
@@ -328,7 +338,7 @@ async function save(checkQuality) {
   try {
     if (!archive.value) {
       try {
-        archive.value = await createSubject({ subjectCode: draft.code, alias: draft.alias, status: 'ACTIVE', archiveType: 'CARE' })
+        archive.value = await createSubject({ subjectCode: draft.code, alias: draft.alias, status: 'ACTIVE', sex: draft.sex || null, archiveType: 'CARE' })
         emit('saved', archive.value)
       } catch (error) {
         noticeError.value = true

@@ -1,10 +1,10 @@
 # MySQL 8 专用测试库验收
 
-本页服务历史需求 V3.2 的数据库和历史恢复验收。仓库以 MySQL 8 为目标，默认 CI 使用 H2。下列步骤只面向专用 MySQL 8 测试实例和公开构造数据；**V1–V49 fresh、V44→V49 升级、备份恢复与租约恢复演练均已在隔离实例执行**。V50/V51 的独立观察项和性别字段尚待目标 MySQL 8 复验；生产部署、真实评估中途杀进程与生产备份策略仍未验收。不要使用现有业务库或将测试库地址提交进 Git。
+本页服务历史需求 V3.2 的数据库和历史恢复验收。仓库以 MySQL 8 为目标，默认 CI 使用 H2。下列步骤只面向专用 MySQL 8 测试实例和公开构造数据；**V1–V51 fresh、V49→V51 升级、备份恢复与租约恢复演练均已在隔离实例执行**。V50/V51 的独立观察项与性别字段已完成目标 MySQL 8 复验；生产部署、真实评估中途杀进程与生产备份策略仍未验收。不要使用现有业务库或将测试库地址提交进 Git。
 
 **V42 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V42 fresh** 与 **V41→V42 升级**；`validation_case_prediction` 的主键、`(subject_id,artifact_sha256,snapshot_id)` 唯一约束、subject/snapshot 外键、索引与 Hibernate `validate` 均通过。
 
-**V45–V49 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V49 fresh** 与 **V44→V49 升级**；患者主索引、站内通知、审计 payload、特征/观察项版本列与批量随访表的唯一约束、外键、索引及 Hibernate `validate` 均通过。**V50/V51 状态**：独立观察项表与 `subject.sex` 列目前仅 H2 验证，目标 MySQL 8 复验待补。
+**V45–V51 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V51 fresh** 与 **V49→V51 升级**；患者主索引、站内通知、审计 payload、特征/观察项版本列、批量随访表、独立观察项表与 `subject.sex` 的唯一约束、外键、索引及 Hibernate `validate` 均通过。
 
 **V43/V44 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V44 fresh** 与 **V42→V44 升级**；`validation_cohort_enrollment.workflow_status`、`validation_workflow_event` 的主键、外键、索引、CHECK 与 Hibernate `validate` 均通过。生产部署、真实进程中断演练仍待补做。
 
