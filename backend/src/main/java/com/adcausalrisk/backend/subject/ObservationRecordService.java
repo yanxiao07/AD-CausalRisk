@@ -46,7 +46,7 @@ public class ObservationRecordService {
     }
 
     public List<View> current(long subjectId, AppUserPrincipal actor) {
-        if (!access.canView(actor, subjectId)) {
+        if (!access.canReadRawScores(actor, subjectId)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED, "无权读取该档案的观察项");
         }
         return jdbc.query(

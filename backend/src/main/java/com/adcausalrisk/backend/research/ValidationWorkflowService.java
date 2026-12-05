@@ -62,6 +62,15 @@ public class ValidationWorkflowService {
         String action = normalizedAction(request);
         Decision decision = decide(row.status(), action);
         requireActor(actor, row, decision.role());
+        if ("START".equals(action) && !hasFrozenCohort(row.project(), row.subjectId())) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+                    "请先构建并冻结包含该病例的研究队列，再开始验证分析");
+        }
+        if (("REPORT".equals(action) || "CLOSE".equals(action))
+                && !hasReportForCase(row.project(), row.enrollmentId())) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+                    "该病例尚未进入验证报告，不能推进报告/复核状态");
+        }
         String comment = trim(request.comment());
         Instant now = clock.instant();
         if ("AUTHORIZED".equals(decision.nextStatus())) {
@@ -78,6 +87,15 @@ public class ValidationWorkflowService {
                     WHERE id=?
                     """, decision.nextStatus(), actor.userId(), Timestamp.from(now), comment,
                     row.enrollmentId());
+        } else if ("REVOKED".equals(decision.nextStatus())) {
+            // Revocation is an authorization decision, not only a UI state. Close the
+            // research grant in the same transaction so every report/queue/export query
+            // stops seeing the case immediately, while workflow history is retained.
+            jdbc.update("""
+                    UPDATE validation_cohort_enrollment
+                    SET workflow_status=?, review_status='REJECTED', reviewed_by=?, reviewed_at=?
+                    WHERE id=?
+                    """, decision.nextStatus(), actor.userId(), Timestamp.from(now), row.enrollmentId());
         } else {
             jdbc.update("""
                     UPDATE validation_cohort_enrollment SET workflow_status=? WHERE id=?
@@ -122,13 +140,28 @@ public class ValidationWorkflowService {
             if ("RESEARCHER".equals(role) && row.researcherId() != actor.userId()) continue;
             if ("DOCTOR".equals(role) && !access.canManage(actor, row.subjectId())) continue;
             String alias = jdbc.queryForObject("SELECT alias FROM subject WHERE id=?", String.class, row.subjectId());
-            String next = "DRAFT".equals(row.status()) ? "ACCEPT"
-                    : "DOCTOR_REVIEW".equals(row.status()) ? "CLOSE"
-                    : "REPORTED".equals(row.status()) ? "START_REVIEW"
-                    : "IN_ANALYSIS".equals(row.status()) ? "REPORT"
-                    : "AUTHORIZED".equals(row.status()) ? "START"
-                    : "RETURNED".equals(row.status()) ? "SUBMIT" : null;
-            result.add(new Todo(row.enrollmentId(), row.project(), row.subjectCode(), alias,
+            String next;
+            if ("DRAFT".equals(row.status())) {
+                next = "ADMIN".equals(role) ? "ACCEPT" : "RESEARCHER".equals(role) ? "SUBMIT" : null;
+            } else if ("PENDING_ADMIN".equals(row.status())) {
+                next = "ADMIN".equals(role) ? "AUTHORIZE" : null;
+            } else if ("AUTHORIZED".equals(row.status())) {
+                next = "RESEARCHER".equals(role) ? "START" : null;
+            } else if ("IN_ANALYSIS".equals(row.status())) {
+                next = "RESEARCHER".equals(role) ? "REPORT" : null;
+            } else if ("REPORTED".equals(row.status())) {
+                next = "DOCTOR".equals(role) ? "START_REVIEW" : null;
+            } else if ("DOCTOR_REVIEW".equals(row.status())) {
+                next = "DOCTOR".equals(role) ? "CLOSE" : null;
+            } else if ("RETURNED".equals(row.status())) {
+                next = "RESEARCHER".equals(role) ? "SUBMIT" : null;
+            } else {
+                next = null;
+            }
+            boolean hideBeforeApproval = "RESEARCHER".equals(role) && "DRAFT".equals(row.status());
+            result.add(new Todo(row.enrollmentId(), row.project(),
+                    hideBeforeApproval ? null : row.subjectCode(),
+                    hideBeforeApproval ? null : alias,
                     row.status(), next, clock.instant()));
         }
         return result;
@@ -231,6 +264,23 @@ public class ValidationWorkflowService {
         String trimmed = value.trim();
         if (trimmed.length() > COMMENT_LIMIT) throw new BusinessException(ErrorCode.VALIDATION_ERROR, "备注不能超过 500 字");
         return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private boolean hasFrozenCohort(String project, long subjectId) {
+        Integer count = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM research_cohort_version v
+                JOIN research_cohort_case c ON c.cohort_version_id=v.id
+                WHERE v.project_code=? AND v.status='FROZEN' AND c.subject_id=?
+                """, Integer.class, project, subjectId);
+        return count != null && count > 0;
+    }
+
+    private boolean hasReportForCase(String project, String enrollmentId) {
+        Integer count = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM validation_cohort_report
+                WHERE project_code=? AND enrollment_ids_json LIKE ?
+                """, Integer.class, project, "%\"" + enrollmentId + "\"%");
+        return count != null && count > 0;
     }
 
     private boolean terminal(String status) {

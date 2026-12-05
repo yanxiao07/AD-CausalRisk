@@ -130,11 +130,8 @@ public class BusinessAuditInterceptor implements HandlerInterceptor {
                                 java.nio.charset.StandardCharsets.UTF_8);
             }
         }
-        if ((requestBody != null && !requestBody.isBlank())
-                || (responseBody != null && !responseBody.isBlank())) {
-            audit.recordWithPayloadQuietly(actor, event, summary, requestBody, responseBody);
-        } else {
-            audit.recordQuietly(actor, event, summary);
-        }
+        // HTTP business events keep only the summary and trace id. Raw request/response bodies can
+        // contain clinical text or secrets and must not be persisted in the admin audit table.
+        audit.recordQuietly(actor, event, summary);
     }
 }

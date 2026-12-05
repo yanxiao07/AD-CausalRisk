@@ -36,6 +36,9 @@ services:
       - research_runtime.dynamic_host
       - --host
       - 0.0.0.0
+      # The host process refuses non-loopback binds unless this is explicit. The
+      # Compose network is private; the published port stays on 127.0.0.1.
+      - --allow-public
       - --port
       - "16301"
       - --manifest

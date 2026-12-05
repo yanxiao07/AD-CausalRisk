@@ -84,7 +84,7 @@
 
           <section class="chart-section">
             <h4>决策曲线分析（DCA）</h4>
-            <p class="quiet">探索性净获益，不推荐临床阈值；选中例数少于 5 的阈值点隐藏。</p>
+            <p class="quiet">探索性净获益，不推荐临床阈值；任一阈值分箱少于 5 例时整条曲线隐藏。</p>
             <svg v-if="dcaPoints.length" class="chart" viewBox="0 0 320 190" role="img" aria-label="决策曲线">
               <line x1="20" y1="170" x2="300" y2="170" class="axis" />
               <line x1="20" y1="20" x2="20" y2="170" class="axis" />

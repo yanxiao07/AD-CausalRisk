@@ -41,6 +41,8 @@ public class BusinessQueries {
                 // the archive identity and its frozen snapshots, not the clinical record itself.
                 careAccess.append(" OR EXISTS (SELECT 1 FROM validation_cohort_enrollment vge")
                         .append(" JOIN research_project vp ON vp.project_code=vge.project_code")
+                        .append(" JOIN research_project_member vm ON vm.project_code=vge.project_code")
+                        .append(" AND vm.user_id=vge.researcher_id AND vm.active=TRUE")
                         .append(" JOIN patient_consent_record vc ON vc.subject_id=vge.subject_id AND vc.research_use=TRUE")
                         .append(" AND vc.id=(SELECT latest.id FROM patient_consent_record latest")
                         .append(" WHERE latest.subject_id=vge.subject_id")

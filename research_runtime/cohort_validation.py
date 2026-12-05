@@ -189,7 +189,11 @@ def _subgroups(labels, probabilities, covariates):
 def _dca(labels, probabilities):
     points, treat_all = [], []
     n = len(labels)
-    for threshold in DCA_THRESHOLDS:
+    selected_counts = [sum(p >= threshold for p in probabilities) for threshold in DCA_THRESHOLDS]
+    # Suppress the whole curve if any threshold would expose a 1-4 person cell: publishing the
+    # remaining thresholds would still let a reader difference their way back to that cell.
+    jointly_suppressed = n < MIN_CELL or any(0 < count < MIN_CELL for count in selected_counts)
+    for threshold, count in zip(DCA_THRESHOLDS, selected_counts):
         selected = [p >= threshold for p in probabilities]
         odds = threshold / (1 - threshold)
         tp = sum(d and y == 1 for d, y in zip(selected, labels))
@@ -199,12 +203,15 @@ def _dca(labels, probabilities):
         base = (tp - fp * odds) / n
         low = base + math.fsum(min(-odds, 1.0) for _ in unknown_selected) / n
         high = base + math.fsum(max(-odds, 1.0) for _ in unknown_selected) / n
-        suppressed = n < MIN_CELL or (0 < sum(selected) < MIN_CELL)
+        suppressed = jointly_suppressed
+        message = None
+        if suppressed:
+            message = "样本量不足" if n < MIN_CELL else "跨阈值小组样本量不足"
         points.append({
             "threshold": threshold,
-            "selected": None if suppressed else sum(selected),
+            "selected": None if suppressed else count,
             "suppressed": suppressed,
-            "message": "样本量不足" if suppressed else None,
+            "message": message,
             "netBenefit": None if suppressed else {"lower": low, "upper": high},
         })
         treat_all_base = (sum(1 for y in labels if y == 1) - sum(1 for y in labels if y == 0) * odds) / n
@@ -222,7 +229,8 @@ def _dca(labels, probabilities):
         "model": points,
         "treatAll": treat_all,
         "selectNone": {"netBenefit": {"lower": 0.0, "upper": 0.0}},
-        "suppressionRule": "SUPPRESS_SELECTED_BELOW_FIVE",
+        "suppressionRule": "SUPPRESS_ANY_SELECTED_CELL_BELOW_FIVE",
+        "jointlySuppressed": jointly_suppressed,
         "clinicalUtilityEstablished": False,
         "clinicalThresholdRecommendation": None,
     }

@@ -778,6 +778,16 @@ class SubjectApiTest {
                 java.sql.Timestamp.from(Instant.now()));
         jdbc.update(
                 """
+                INSERT INTO research_project_member
+                    (project_code,user_id,member_role,active,added_by,added_at)
+                VALUES (?,?,'RESEARCHER',TRUE,?,?)
+                """,
+                projectCode,
+                researcherId,
+                userId("admin"),
+                java.sql.Timestamp.from(Instant.now()));
+        jdbc.update(
+                """
                 INSERT INTO patient_consent_record
                     (subject_id,user_id,research_use,follow_up_contact,recorded_at)
                 VALUES (?,?,TRUE,FALSE,?)
@@ -810,6 +820,18 @@ class SubjectApiTest {
                         .andExpect(status().isOk()).andReturn())))
                 .as("the exact approved CARE archive must become visible")
                 .contains("CARE-GRANT-OPEN");
+
+        jdbc.update("UPDATE research_project_member SET active=FALSE WHERE project_code=? AND user_id=?",
+                projectCode, researcherId);
+        assertThat(subjectCodesIn(bodyOf(mockMvc.perform(get("/api/subjects").session(researcher))
+                        .andExpect(status().isOk()).andReturn())))
+                .as("an inactive project member must lose the CARE archive")
+                .doesNotContain("CARE-GRANT-OPEN");
+        mockMvc.perform(get("/api/subjects/" + care.getId()).session(researcher))
+                .andExpect(status().isForbidden());
+        jdbc.update("UPDATE research_project_member SET active=TRUE WHERE project_code=? AND user_id=?",
+                projectCode, researcherId);
+
         jdbc.update(
                 """
                 INSERT INTO visit (subject_id,visit_code,visit_date,mmse)
@@ -824,6 +846,8 @@ class SubjectApiTest {
                                 .andReturn());
         assertThat(careDetail.path("data").path("visits").size()).isZero();
         assertThat(careDetail.path("data").path("features").size()).isZero();
+        mockMvc.perform(get("/api/subjects/" + care.getId() + "/observation-records").session(researcher))
+                .andExpect(status().isForbidden());
 
         jdbc.update(
                 """

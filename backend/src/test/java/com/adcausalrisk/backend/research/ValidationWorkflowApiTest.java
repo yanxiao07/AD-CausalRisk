@@ -136,6 +136,13 @@ class ValidationWorkflowApiTest {
     @Test
     void doctorClosesCaseAfterReviewAndWritesAudit() throws Exception {
         String enrollmentId = enrollment("DOCTOR_REVIEW");
+        jdbc.update("""
+                INSERT INTO validation_cohort_report
+                    (id,researcher_id,project_code,artifact_sha256,snapshot_sha256,enrollment_ids_json,
+                     report_json,created_at)
+                VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
+                """, java.util.UUID.randomUUID().toString(), researcherId, PROJECT, "a".repeat(64),
+                "b".repeat(64), "[\"" + enrollmentId + "\"]", "{}");
         MockHttpSession doctor = login("doctor");
 
         mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
@@ -149,6 +156,25 @@ class ValidationWorkflowApiTest {
         Integer audits = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM audit_log WHERE event_type='VALIDATION_WORKFLOW_CLOSE'", Integer.class);
         assertThat(audits).isPositive();
+    }
+
+    @Test
+    void revokeClosesTheResearchGrantAndKeepsWorkflowHistory() throws Exception {
+        String enrollmentId = enrollment("AUTHORIZED");
+
+        mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
+                        .session(login("admin"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(comment("REVOKE", "患者撤回同意")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("REVOKED"));
+
+        assertThat(jdbc.queryForObject(
+                "SELECT review_status FROM validation_cohort_enrollment WHERE id=?",
+                String.class, enrollmentId)).isEqualTo("REJECTED");
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM validation_workflow_event WHERE enrollment_id=?",
+                Integer.class, enrollmentId)).isPositive();
     }
 
     @Test

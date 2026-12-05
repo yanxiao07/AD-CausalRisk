@@ -63,6 +63,15 @@ class CohortValidationTests(unittest.TestCase):
         self.assertTrue(extensions["subgroups"]["sex"]["OTHER"]["suppressed"])
         self.assertNotIn("ageYears", str(extensions))
 
+    def test_dca_suppresses_whole_curve_when_one_threshold_cell_is_small(self):
+        rows = (cases("AD", 0.35, 2) + cases("AD", 0.22, 3)
+                + cases("AD", 0.1, 5) + cases("OTHER_DEMENTIA", 0.1, 5))
+        dca = evaluate(rows)["metrics"]["extensions"]["decisionCurve"]
+        self.assertTrue(dca["jointlySuppressed"])
+        self.assertEqual(dca["suppressionRule"], "SUPPRESS_ANY_SELECTED_CELL_BELOW_FIVE")
+        self.assertTrue(all(point["suppressed"] for point in dca["model"]))
+        self.assertTrue(all(point["netBenefit"] is None for point in dca["model"]))
+
     def test_missing_outcome_sensitivity_uses_attainable_scenarios(self):
         rows = (cases("AD", 0.05, 5) + cases("OTHER_DEMENTIA", 0.05, 5)
                 + cases("UNKNOWN", 0.05, 5))

@@ -311,7 +311,7 @@ class ValidationCohortService {
         } else {
             jdbc.update("""
                     UPDATE validation_cohort_enrollment
-                    SET authorization_ref=?,granted_by=?,review_status='APPROVED',reviewed_by=?,
+                    SET authorization_ref=?,granted_by=?,review_status='APPROVED',workflow_status='AUTHORIZED',reviewed_by=?,
                         reviewed_at=?,review_note=NULL,consent_record_id=?
                     WHERE id=?
                     """, reference, actor.userId(), actor.userId(), now(), eligibility.consentRecordId(),
@@ -324,9 +324,16 @@ class ValidationCohortService {
     public void revoke(AppUserPrincipal actor, Grant request) {
         requireRole(actor, "ADMIN");
         var target = target(request, false);
+        // Keep the enrollment row (and its workflow events) for audit/history. Revocation
+        // must close both the workflow state and the research grant so queue/report/export
+        // authorization checks stop immediately.
         int changes = jdbc.update("""
-                DELETE FROM validation_cohort_enrollment WHERE project_code=? AND subject_id=? AND researcher_id=?
-                """, target.project(), target.subjectId(), target.researcherId());
+                UPDATE validation_cohort_enrollment
+                SET workflow_status='REVOKED', review_status='REJECTED',
+                    reviewed_by=?, reviewed_at=?, review_note=?, consent_record_id=NULL
+                WHERE project_code=? AND subject_id=? AND researcher_id=?
+                """, actor.userId(), now(), "管理员撤销验证资料授权",
+                target.project(), target.subjectId(), target.researcherId());
         if (changes > 0) audit.recordQuietly(actor.userId(), "VALIDATION_COHORT_REVOKED", auditTarget(target));
     }
 

@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -302,6 +303,33 @@ class FollowUpApiTest {
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM follow_up_plan WHERE subject_id = ?", Integer.class, subjectId))
                 .isEqualTo(1);
+    }
+
+    /** Scenario 8: the key is reserved before any follow-up row is created. */
+    @Test
+    void batchFollowUpReservationPreventsDuplicatePlans() throws Exception {
+        MockHttpSession admin = login("admin");
+        String key = "batch-reserved-" + UUID.randomUUID();
+        Long adminId = jdbc.queryForObject(
+                "SELECT id FROM sys_user WHERE username='admin'", Long.class);
+        jdbc.update(
+                "INSERT INTO follow_up_batch_operation"
+                        + " (id,idempotency_key,created_by,created_at,result_json) VALUES (?,?,?,?,NULL)",
+                UUID.randomUUID().toString(), key, adminId, LocalDateTime.now());
+        int before = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM follow_up_plan WHERE subject_id = ?", Integer.class, subjectId);
+
+        JsonNode refused = bodyOf(mockMvc.perform(post("/api/follow-ups/batch")
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(batchJson())
+                        .session(admin))
+                .andExpect(status().isConflict())
+                .andReturn());
+        assertThat(refused.get("errorCode").asText()).isEqualTo("TASK_STATE_CONFLICT");
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM follow_up_plan WHERE subject_id = ?", Integer.class, subjectId))
+                .isEqualTo(before);
     }
 
     // ------------------------------------------------------------------

@@ -40,6 +40,8 @@ public interface SubjectPermissionRepository extends JpaRepository<SubjectPermis
                     SELECT COUNT(*)
                     FROM validation_cohort_enrollment e
                     JOIN research_project p ON p.project_code=e.project_code
+                    JOIN research_project_member m
+                      ON m.project_code=e.project_code AND m.user_id=e.researcher_id AND m.active=TRUE
                     JOIN patient_consent_record c ON c.subject_id=e.subject_id AND c.research_use=TRUE
                       AND c.id=(SELECT latest.id FROM patient_consent_record latest
                                 WHERE latest.subject_id=e.subject_id

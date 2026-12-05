@@ -154,7 +154,8 @@ public class AuditService {
             JsonNode tree = json.readTree(raw);
             masked = json.writeValueAsString(mask(tree));
         } catch (Exception ignored) {
-            masked = raw;
+            // Do not persist an unparseable body: it cannot be redacted reliably.
+            return null;
         }
         return masked.length() <= MAX_PAYLOAD_LENGTH
                 ? masked

@@ -134,6 +134,10 @@ class ValidationReportService {
         if (left == null || right == null) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "两个模型版本都需要先生成验证报告");
         }
+        if (!left.snapshotSha256().equals(right.snapshotSha256())) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+                    "涓や釜妯″瀷鐗堟湰鐨勯獙璇佸揩鐓т笉涓€鑷达紝涓嶈兘骞舵帓姣旇緝");
+        }
         Set<String> leftCases = enrollmentIds(left.id());
         Set<String> rightCases = enrollmentIds(right.id());
         if (!leftCases.equals(rightCases)) {
@@ -270,7 +274,9 @@ class ValidationReportService {
                 }
             });
             Thread.startVirtualThread(exchange);
-            byte[] response = exchange.get(15, TimeUnit.SECONDS);
+            // The public contract permits up to 2,000 cases. A 700-case bootstrap run
+            // already takes ~15s, so the old 15s child timeout could never satisfy it.
+            byte[] response = exchange.get(120, TimeUnit.SECONDS);
             CalculatorReply result = mapper.readerFor(CalculatorReply.class)
                     .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
                             DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES,

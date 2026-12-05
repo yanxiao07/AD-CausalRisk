@@ -48,38 +48,14 @@ public class FollowUpBatchService {
         if (items == null || items.isEmpty() || items.size() > 50) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "批量随访需 1–50 条");
         }
-        List<java.util.Map<String, Object>> existing = jdbc.queryForList(
-                "SELECT id,result_json FROM follow_up_batch_operation WHERE created_by=? AND idempotency_key=?",
-                actor.userId(), key);
-        if (!existing.isEmpty()) {
-            return replay(existing.get(0));
-        }
-
-        List<Result> results = new ArrayList<>(items.size());
-        for (int i = 0; i < items.size(); i++) {
-            Item item = items.get(i);
-            try {
-                FollowUpPlan plan = followUpService.create(
-                        item.subjectId(), item.scheduledAt(), item.purpose(),
-                        item.visitLocation(), item.preparation(), actor);
-                results.add(new Result(i, item.subjectId(), true, plan.getId(), "PLANNED", null));
-            } catch (RuntimeException failure) {
-                results.add(new Result(i, item.subjectId(), false, null, null,
-                        failure.getMessage() == null ? "安排失败" : failure.getMessage()));
-            }
-        }
         String id = UUID.randomUUID().toString();
-        String resultJson;
         try {
-            resultJson = json.writeValueAsString(results);
-        } catch (Exception serialization) {
-            throw new BusinessException(ErrorCode.INTERNAL_ERROR, "批量结果序列化失败");
-        }
-        try {
+            // Reserve the key before creating any follow-up. A concurrent request with the same
+            // key loses this insert and therefore never reaches followUpService.create().
             jdbc.update(
                     "INSERT INTO follow_up_batch_operation"
                             + " (id,idempotency_key,created_by,created_at,result_json) VALUES (?,?,?,?,?)",
-                    id, key, actor.userId(), LocalDateTime.now(), resultJson);
+                    id, key, actor.userId(), LocalDateTime.now(), null);
         } catch (DuplicateKeyException race) {
             List<java.util.Map<String, Object>> winner = jdbc.queryForList(
                     "SELECT id,result_json FROM follow_up_batch_operation WHERE created_by=? AND idempotency_key=?",
@@ -87,10 +63,41 @@ public class FollowUpBatchService {
             if (!winner.isEmpty()) return replay(winner.get(0));
             throw race;
         }
-        return new BatchResult(id, false, results);
+
+        try {
+            List<Result> results = new ArrayList<>(items.size());
+            for (int i = 0; i < items.size(); i++) {
+                Item item = items.get(i);
+                try {
+                    FollowUpPlan plan = followUpService.create(
+                            item.subjectId(), item.scheduledAt(), item.purpose(),
+                            item.visitLocation(), item.preparation(), actor);
+                    results.add(new Result(i, item.subjectId(), true, plan.getId(), "PLANNED", null));
+                } catch (RuntimeException failure) {
+                    results.add(new Result(i, item.subjectId(), false, null, null,
+                            failure.getMessage() == null ? "安排失败" : failure.getMessage()));
+                }
+            }
+            String resultJson;
+            try {
+                resultJson = json.writeValueAsString(results);
+            } catch (Exception serialization) {
+                throw new BusinessException(ErrorCode.INTERNAL_ERROR, "批量结果序列化失败");
+            }
+            jdbc.update("UPDATE follow_up_batch_operation SET result_json=? WHERE id=?", resultJson, id);
+            return new BatchResult(id, false, results);
+        } catch (RuntimeException failure) {
+            // Do not strand a reservation that never completed; allow the doctor to retry.
+            jdbc.update("DELETE FROM follow_up_batch_operation WHERE id=? AND result_json IS NULL", id);
+            throw failure;
+        }
     }
 
     private BatchResult replay(java.util.Map<String, Object> row) {
+        if (row.get("result_json") == null) {
+            throw new BusinessException(ErrorCode.TASK_STATE_CONFLICT,
+                    "同一批次正在处理，请稍后重试");
+        }
         try {
             List<Result> results = json.readValue(
                     String.valueOf(row.get("result_json")),

@@ -1039,6 +1039,8 @@ class ResearchTableAssessmentService {
                   OR (? AND EXISTS (
                     SELECT 1 FROM validation_cohort_enrollment vge
                     JOIN research_project vp ON vp.project_code=vge.project_code
+                    JOIN research_project_member vm ON vm.project_code=vge.project_code
+                      AND vm.user_id=vge.researcher_id AND vm.active=TRUE
                     JOIN patient_consent_record vc ON vc.subject_id=vge.subject_id AND vc.research_use=TRUE
                       AND vc.id=(SELECT latest.id FROM patient_consent_record latest
                                 WHERE latest.subject_id=vge.subject_id
