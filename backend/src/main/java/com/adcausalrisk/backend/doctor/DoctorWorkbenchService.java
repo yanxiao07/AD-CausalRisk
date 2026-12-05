@@ -18,6 +18,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -58,6 +59,7 @@ public class DoctorWorkbenchService {
     public record Workbench(
             Instant generatedAt,
             int limit,
+            Queue pendingReview,
             Queue highRiskResearch,
             Queue highRiskLegacy,
             Queue followUpOverdue,
@@ -72,12 +74,55 @@ public class DoctorWorkbenchService {
         return new Workbench(
                 clock.instant(),
                 limit,
+                pendingReview(user, manage, limit),
                 highRiskResearch(user, manage, limit),
                 highRiskLegacy(user, manage, limit),
                 overdueFollowUps(user, manage, limit),
                 qualityExceptions(user, manage, limit),
                 unsignedReports(user, manage, limit),
                 failedAssessments(user, manage, limit));
+    }
+
+    /**
+     * All pending reviews, regardless of risk level or source. The high-risk card stays
+     * separate so the doctor can still triage the urgent slice first.
+     */
+    private Queue pendingReview(AppUserPrincipal user, String manage, int limit) {
+        String researchSql = """
+                SELECT t.id task_id,t.created_at,s.id subject_id,s.subject_code,s.alias
+                FROM research_table_task t
+                JOIN research_table_snapshot rs ON rs.id=t.snapshot_id
+                JOIN subject s ON s.id=rs.subject_id
+                WHERE t.status='COMPLETED' AND t.review_status='PENDING'
+                  AND t.result_json IS NOT NULL AND
+                """ + manage + " ORDER BY t.created_at DESC,t.id DESC";
+        List<Item> all = new ArrayList<>(jdbc.query(researchSql, (rs, rowNum) -> new Item(
+                rs.getLong("subject_id"),
+                rs.getString("subject_code"),
+                rs.getString("alias"),
+                "研究结果待复核",
+                "研究模型结果等待医生确认。",
+                instant(rs.getTimestamp("created_at")),
+                "/reviews?tab=research&taskId=" + rs.getLong("task_id")), user.userId()));
+
+        String legacySql = """
+                SELECT r.id assessment_id,r.created_at,s.id subject_id,s.subject_code,s.alias
+                FROM risk_assessment r JOIN subject s ON s.id=r.subject_id
+                WHERE r.review_status='PENDING' AND
+                """ + manage + " ORDER BY r.created_at DESC,r.id DESC";
+        all.addAll(jdbc.query(legacySql, (rs, rowNum) -> new Item(
+                rs.getLong("subject_id"),
+                rs.getString("subject_code"),
+                rs.getString("alias"),
+                "旧规则结果待复核",
+                "旧规则评估等待医生确认。",
+                instant(rs.getTimestamp("created_at")),
+                "/reviews?tab=legacy&assessmentId=" + rs.getLong("assessment_id")), user.userId()));
+
+        all.sort(Comparator.comparing(Item::occurredAt,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+        return queue("pendingReview", "待复核结果", all, limit,
+                "/reviews?tab=research&status=PENDING");
     }
 
     private Queue highRiskResearch(AppUserPrincipal user, String manage, int limit) {

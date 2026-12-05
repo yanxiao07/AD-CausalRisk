@@ -85,6 +85,7 @@ function workbench() {
       : []
   })
   return {
+    pendingReview: queue(3, '/reviews?tab=research&status=PENDING', '待复核结果'),
     highRiskResearch: queue(2, '/reviews?tab=research', '研究复核'),
     highRiskLegacy: queue(1, '/reviews?tab=legacy', '旧规则复核'),
     followUpOverdue: queue(3, '/follow-ups', '随访逾期'),
@@ -416,16 +417,17 @@ const browser = await puppeteer.launch({
 })
 
 const cases = [
-  ['D1-doctor-workbench-five-queues', async (page) => {
+  ['D1-doctor-workbench-pending-and-risk-queues', async (page) => {
     await login(page, 'doctor')
     await page.waitForSelector('.queue-card')
     const cards = await page.$$eval('.queue-card', nodes => nodes.map(node => ({
       label: node.querySelector('.queue-card__label')?.textContent?.trim() || '',
       count: node.querySelector('.queue-card__count')?.textContent?.trim() || ''
     })))
-    assert.equal(cards.length, 5, 'expected five queue cards')
+    assert.equal(cards.length, 6, 'expected risk card plus five aggregated cards')
     assert.equal(cards[0].count, '3', 'risk card must sum research + legacy')
     assert.ok(cards.some(card => card.label.includes('高危未复核')), 'missing risk queue')
+    assert.ok(cards.some(card => card.label.includes('待复核结果')), 'missing merged pending queue')
     assert.ok(cards.some(card => card.label.includes('随访逾期')), 'missing follow-up queue')
     await page.click('.queue-card--risk .split-link')
     await page.waitForFunction(() => location.pathname === '/reviews')
@@ -475,6 +477,10 @@ const cases = [
   ['X1-researcher-starts-analysis', async (page, state) => {
     state.workflows['enr-e2e-1'].status = 'AUTHORIZED'
     await login(page, 'researcher')
+    await page.goto(`${BASE}/researcher`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.todo-row')
+    await page.evaluate(() => [...document.querySelectorAll('button')].find(el => (el.textContent || '').trim() === '研究复核')?.click())
+    await page.waitForFunction(() => location.pathname === '/reviews' && new URLSearchParams(location.search).get('tab') === 'research')
     await page.goto(`${BASE}/researcher`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.todo-row')
     await page.click('.todo-row')

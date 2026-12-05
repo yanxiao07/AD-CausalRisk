@@ -68,9 +68,19 @@ class CohortValidationTests(unittest.TestCase):
                 + cases("AD", 0.1, 5) + cases("OTHER_DEMENTIA", 0.1, 5))
         dca = evaluate(rows)["metrics"]["extensions"]["decisionCurve"]
         self.assertTrue(dca["jointlySuppressed"])
-        self.assertEqual(dca["suppressionRule"], "SUPPRESS_ANY_SELECTED_CELL_BELOW_FIVE")
+        self.assertEqual(dca["suppressionRule"],
+                         "SUPPRESS_ANY_SELECTED_CELL_BELOW_FIVE_OR_ADJACENT_DIFFERENCE_BELOW_FIVE")
         self.assertTrue(all(point["suppressed"] for point in dca["model"]))
         self.assertTrue(all(point["netBenefit"] is None for point in dca["model"]))
+
+    def test_dca_suppresses_a_small_adjacent_difference_even_when_cells_are_large(self):
+        rows = ([{"outcome": "AD", "probability": 0.15}] * 10
+                + [{"outcome": "OTHER_DEMENTIA", "probability": 0.15}] * 10
+                + [{"outcome": "AD", "probability": 0.07}] * 1
+                + [{"outcome": "OTHER_DEMENTIA", "probability": 0.01}] * 9)
+        dca = evaluate(rows)["metrics"]["extensions"]["decisionCurve"]
+        self.assertTrue(dca["jointlySuppressed"])
+        self.assertTrue(all(point["suppressed"] for point in dca["model"]))
 
     def test_missing_outcome_sensitivity_uses_attainable_scenarios(self):
         rows = (cases("AD", 0.05, 5) + cases("OTHER_DEMENTIA", 0.05, 5)

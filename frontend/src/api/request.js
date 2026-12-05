@@ -10,7 +10,9 @@ import { ElMessage } from 'element-plus'
  */
 const request = axios.create({
   baseURL: '/api', // 走 Vite 代理：/api -> http://localhost:8080
-  timeout: 60000, // 评估任务要等 Python 跑完，留足 60s
+  // A 2,000-case report/bootstrap can exceed two minutes; keep the browser wait above the
+  // backend's 120s subprocess budget so the server error, not an axios timeout, reaches the user.
+  timeout: 180000,
   withCredentials: true // 会话（JSESSIONID）必须随请求带过去
 })
 

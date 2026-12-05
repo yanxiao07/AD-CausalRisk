@@ -62,7 +62,7 @@ public class ValidationWorkflowService {
         String action = normalizedAction(request);
         Decision decision = decide(row.status(), action);
         requireActor(actor, row, decision.role());
-        if ("START".equals(action) && !hasFrozenCohort(row.project(), row.subjectId())) {
+        if ("START".equals(action) && latestFrozenCohort(row.project(), row.subjectId()) == null) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
                     "请先构建并冻结包含该病例的研究队列，再开始验证分析");
         }
@@ -118,7 +118,12 @@ public class ValidationWorkflowService {
     public Workflow view(AppUserPrincipal actor, String enrollmentId) {
         CaseRow row = find(enrollmentId);
         requireViewer(actor, row);
-        return new Workflow(row.enrollmentId(), row.project(), row.subjectCode(), row.status(), history(enrollmentId));
+        // The archive code is clinical identifying detail. A researcher only needs it once the
+        // grant is actually authorized; until then the workflow must not leak it.
+        boolean hideCode = actor.roleCodes().contains("RESEARCHER")
+                && !allowsResearcherCode(row.status());
+        return new Workflow(row.enrollmentId(), row.project(),
+                hideCode ? null : row.subjectCode(), row.status(), history(enrollmentId));
     }
 
     public List<Todo> todos(AppUserPrincipal actor) {
@@ -137,7 +142,9 @@ public class ValidationWorkflowService {
                 this::mapRow);
         List<Todo> result = new ArrayList<>();
         for (CaseRow row : rows) {
-            if ("RESEARCHER".equals(role) && row.researcherId() != actor.userId()) continue;
+            if ("RESEARCHER".equals(role)
+                    && (row.researcherId() != actor.userId()
+                    || !projects.isActiveMember(row.project(), actor.userId()))) continue;
             if ("DOCTOR".equals(role) && !access.canManage(actor, row.subjectId())) continue;
             String alias = jdbc.queryForObject("SELECT alias FROM subject WHERE id=?", String.class, row.subjectId());
             String next;
@@ -158,7 +165,7 @@ public class ValidationWorkflowService {
             } else {
                 next = null;
             }
-            boolean hideBeforeApproval = "RESEARCHER".equals(role) && "DRAFT".equals(row.status());
+            boolean hideBeforeApproval = "RESEARCHER".equals(role) && !allowsResearcherCode(row.status());
             result.add(new Todo(row.enrollmentId(), row.project(),
                     hideBeforeApproval ? null : row.subjectCode(),
                     hideBeforeApproval ? null : alias,
@@ -215,7 +222,8 @@ public class ValidationWorkflowService {
                 if (!actor.roleCodes().contains("ADMIN")) throw denied();
             }
             case "RESEARCHER" -> {
-                if (!actor.roleCodes().contains("RESEARCHER") || row.researcherId() != actor.userId()) throw denied();
+                if (!actor.roleCodes().contains("RESEARCHER") || row.researcherId() != actor.userId()
+                        || !projects.isActiveMember(row.project(), actor.userId())) throw denied();
             }
             case "DOCTOR" -> {
                 if (!actor.roleCodes().contains("DOCTOR") || !access.canManage(actor, row.subjectId())) throw denied();
@@ -227,7 +235,8 @@ public class ValidationWorkflowService {
     private void requireViewer(AppUserPrincipal actor, CaseRow row) {
         if (actor == null) throw new BusinessException(ErrorCode.UNAUTHENTICATED);
         if (actor.roleCodes().contains("ADMIN")) return;
-        if (actor.roleCodes().contains("RESEARCHER") && row.researcherId() == actor.userId()) return;
+        if (actor.roleCodes().contains("RESEARCHER") && row.researcherId() == actor.userId()
+                && projects.isActiveMember(row.project(), actor.userId())) return;
         if (actor.roleCodes().contains("DOCTOR") && access.canManage(actor, row.subjectId())) return;
         throw denied();
     }
@@ -266,20 +275,32 @@ public class ValidationWorkflowService {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
-    private boolean hasFrozenCohort(String project, long subjectId) {
-        Integer count = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM research_cohort_version v
+    private String latestFrozenCohort(String project, long subjectId) {
+        List<String> ids = jdbc.queryForList("""
+                SELECT v.id FROM research_cohort_version v
                 JOIN research_cohort_case c ON c.cohort_version_id=v.id
                 WHERE v.project_code=? AND v.status='FROZEN' AND c.subject_id=?
-                """, Integer.class, project, subjectId);
-        return count != null && count > 0;
+                ORDER BY v.version_no DESC, v.id DESC LIMIT 1
+                """, String.class, project, subjectId);
+        return ids.isEmpty() ? null : ids.getFirst();
+    }
+
+    private static boolean allowsResearcherCode(String status) {
+        return "AUTHORIZED".equals(status) || "IN_ANALYSIS".equals(status)
+                || "REPORTED".equals(status) || "DOCTOR_REVIEW".equals(status)
+                || "CLOSED".equals(status);
     }
 
     private boolean hasReportForCase(String project, String enrollmentId) {
+        // A report from an earlier analysis cycle must not satisfy a later START. Require the
+        // report to have been written after the most recent START for this enrollment.
         Integer count = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM validation_cohort_report
-                WHERE project_code=? AND enrollment_ids_json LIKE ?
-                """, Integer.class, project, "%\"" + enrollmentId + "\"%");
+                SELECT COUNT(*) FROM validation_cohort_report r
+                WHERE r.project_code=? AND r.enrollment_ids_json LIKE ?
+                  AND r.created_at >= COALESCE(
+                      (SELECT MAX(e.created_at) FROM validation_workflow_event e
+                       WHERE e.enrollment_id=? AND e.action='START'), r.created_at)
+                """, Integer.class, project, "%\"" + enrollmentId + "\"%", enrollmentId);
         return count != null && count > 0;
     }
 

@@ -93,6 +93,38 @@ class ValidationReportSnapshotTest {
     }
 
     @Test
+    void compareAllowsDifferentArtifactsWithTheSameCaseBindings() {
+        String project = "COMPARE-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        ValidationReportService.Scope leftScope = new ValidationReportService.Scope(project, "a".repeat(64));
+        ValidationReportService.Scope rightScope = new ValidationReportService.Scope(project, "b".repeat(64));
+        List<ValidationCohortService.Case> left = IntStream.range(0, 10).mapToObj(n ->
+                new ValidationCohortService.Case("CASE-" + n, project, "COMPLETED",
+                        LocalDate.of(2024, 1, 1), LocalDate.of(2026, 1, 1),
+                        new BigDecimal("0.15"), "logistic / seven", leftScope.artifactSha256(), false,
+                        String.format("%064d", n), Map.of("mmse", new BigDecimal("27")),
+                        LocalDate.of(2026, 1, 2), "NO_EVENT", null)).toList();
+        List<ValidationCohortService.Case> right = IntStream.range(0, 10).mapToObj(n ->
+                new ValidationCohortService.Case("CASE-" + n, project, "COMPLETED",
+                        LocalDate.of(2024, 1, 1), LocalDate.of(2026, 1, 1),
+                        new BigDecimal("0.91"), "logistic / seven", rightScope.artifactSha256(), false,
+                        String.format("%064d", n), Map.of("mmse", new BigDecimal("27")),
+                        LocalDate.of(2026, 1, 2), "NO_EVENT", null)).toList();
+        List<ValidationCohortService.Case> both = java.util.stream.Stream.concat(left.stream(), right.stream()).toList();
+        when(cohort.projectCases(eq(actor), eq(project), anyInt())).thenAnswer(call -> both);
+        when(cohort.projectGrants(eq(actor), eq(project))).thenAnswer(call ->
+                both.stream().map(ValidationCohortService.Case::caseCode).collect(Collectors.toSet()));
+        when(cohort.lockProjectGrants(eq(actor), eq(project))).thenAnswer(call ->
+                both.stream().map(ValidationCohortService.Case::caseCode).collect(Collectors.toSet()));
+
+        reports.run(actor, leftScope);
+        reports.run(actor, rightScope);
+        var comparison = reports.compare(actor,
+                new ValidationReportService.ComparisonRequest(project, leftScope.artifactSha256(),
+                        rightScope.artifactSha256()));
+        assertThat(comparison.includedCases()).isEqualTo(10);
+    }
+
+    @Test
     void readRechecksAuthorizationEvenIfCohortWasReadBeforeWithdrawal() {
         reports.run(actor, scope);
         when(cohort.lockProjectGrants(actor, scope.project())).thenReturn(java.util.Set.of());

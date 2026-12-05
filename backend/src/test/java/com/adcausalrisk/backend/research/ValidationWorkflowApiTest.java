@@ -175,6 +175,18 @@ class ValidationWorkflowApiTest {
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM validation_workflow_event WHERE enrollment_id=?",
                 Integer.class, enrollmentId)).isPositive();
+
+        mockMvc.perform(post("/api/admin/research-projects/{code}/revalidate", PROJECT)
+                        .session(login("admin")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.approved").value(0))
+                .andExpect(jsonPath("$.data.reviewRequired").value(0));
+        assertThat(jdbc.queryForObject(
+                "SELECT workflow_status FROM validation_cohort_enrollment WHERE id=?",
+                String.class, enrollmentId)).isEqualTo("REVOKED");
+        assertThat(jdbc.queryForObject(
+                "SELECT review_status FROM validation_cohort_enrollment WHERE id=?",
+                String.class, enrollmentId)).isEqualTo("REJECTED");
     }
 
     @Test
@@ -186,6 +198,30 @@ class ValidationWorkflowApiTest {
                         .content(comment("CLOSE", "wrong state")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void workflowViewHidesArchiveCodeFromResearcherBeforeAuthorizationAndAfterMemberRemoval() throws Exception {
+        String enrollmentId = enrollment("DRAFT");
+        MvcResult doctorView = mockMvc.perform(get("/api/research/validation-cohort/{id}/workflow", enrollmentId)
+                        .session(login("doctor")))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(json.readTree(doctorView.getResponse().getContentAsString())
+                .path("data").path("subjectCode").asText()).isEqualTo(SUBJECT_CODE);
+
+        MvcResult researcherView = mockMvc.perform(get("/api/research/validation-cohort/{id}/workflow", enrollmentId)
+                        .session(login("researcher")))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(json.readTree(researcherView.getResponse().getContentAsString())
+                .path("data").path("subjectCode").isNull()).isTrue();
+
+        jdbc.update("UPDATE research_project_member SET active=FALSE WHERE project_code=? AND user_id=?",
+                PROJECT, researcherId);
+        mockMvc.perform(get("/api/research/validation-cohort/{id}/workflow", enrollmentId)
+                        .session(login("researcher")))
+                .andExpect(status().isForbidden());
     }
 
     @Test

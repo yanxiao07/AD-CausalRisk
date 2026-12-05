@@ -80,6 +80,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ArrowRight,
+  Document,
   DocumentChecked,
   FirstAidKit,
   Refresh,
@@ -108,6 +109,14 @@ const highRiskItems = computed(() => [
 ].slice(0, 4))
 
 const cards = computed(() => [
+  {
+    key: 'pendingReview',
+    label: '待复核结果',
+    icon: Document,
+    queue: workbench.value?.pendingReview || emptyQueue('pendingReview'),
+    hint: '旧规则与研究结果合并统计；高风险仍单独置顶。',
+    empty: '没有待复核结果。'
+  },
   {
     key: 'followUps',
     label: '随访逾期',

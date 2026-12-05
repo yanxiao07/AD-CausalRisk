@@ -129,22 +129,28 @@ class ValidationReportService {
         if (request.leftArtifactSha256().equals(request.rightArtifactSha256())) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "请选择两个不同的模型版本");
         }
-        Report left = latest(actor, request.left());
-        Report right = latest(actor, request.right());
+        // Compare the actual case bindings, not the full frozen-snapshot digest: the digest
+        // contains the artifact SHA, so requiring equal digests makes a legitimate comparison of
+        // two different artifacts impossible. The probability column is intentionally excluded.
+        FrozenSnapshot leftSnapshot = currentSnapshot(actor, request.left());
+        FrozenSnapshot rightSnapshot = currentSnapshot(actor, request.right());
+        if (leftSnapshot.cases().isEmpty() || rightSnapshot.cases().isEmpty()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "两个模型版本都需要先生成验证报告");
+        }
+        String leftBinding = caseBindings(leftSnapshot);
+        String rightBinding = caseBindings(rightSnapshot);
+        if (!leftBinding.equals(rightBinding)) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+                    "两个模型版本使用的病例、索引时点、输入快照或结局不一致，不能并排比较");
+        }
+        requireGrants(actor, request.left(), leftSnapshot.cases().stream().map(BoundCase::caseCode).toList());
+        requireGrants(actor, request.right(), rightSnapshot.cases().stream().map(BoundCase::caseCode).toList());
+        Report left = find(actor, request.left(), sha256(write(leftSnapshot)));
+        Report right = find(actor, request.right(), sha256(write(rightSnapshot)));
         if (left == null || right == null) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "两个模型版本都需要先生成验证报告");
         }
-        if (!left.snapshotSha256().equals(right.snapshotSha256())) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    "涓や釜妯″瀷鐗堟湰鐨勯獙璇佸揩鐓т笉涓€鑷达紝涓嶈兘骞舵帓姣旇緝");
-        }
-        Set<String> leftCases = enrollmentIds(left.id());
-        Set<String> rightCases = enrollmentIds(right.id());
-        if (!leftCases.equals(rightCases)) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    "两个模型版本的验证病例集不一致，不能在当前队列上并排比较");
-        }
-        return new Comparison(request.project(), leftCases.size(), left, right,
+        return new Comparison(request.project(), leftSnapshot.cases().size(), left, right,
                 "研究验证用途，非临床诊断；两个模型必须在同一批冻结病例上比较。");
     }
 
@@ -225,6 +231,19 @@ class ValidationReportService {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
         cohort.requireResearchUseStillGranted(ids);
+    }
+
+    private static String caseBindings(FrozenSnapshot snapshot) {
+        StringBuilder value = new StringBuilder();
+        snapshot.cases().stream().sorted(java.util.Comparator.comparing(BoundCase::caseCode)).forEach(item -> {
+            Sample sample = item.sample();
+            value.append(item.caseCode()).append('|')
+                    .append(item.indexDate()).append('|')
+                    .append(item.inputSha256()).append('|')
+                    .append(item.observedDate() == null ? "" : item.observedDate()).append('|')
+                    .append(sample == null || sample.outcome() == null ? "" : sample.outcome()).append('\n');
+        });
+        return value.toString();
     }
 
     private Set<String> enrollmentIds(String reportId) {

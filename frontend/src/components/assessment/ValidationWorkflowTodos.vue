@@ -1,6 +1,7 @@
 <template>
   <DataCard v-if="visible" title="验证病例待办" subtitle="按当前角色展示需要处理的验证病例；每次流转都记录审计。" padding="none">
     <template #header-extra>
+      <el-button text type="primary" @click="router.push('/reviews?tab=research')">研究复核</el-button>
       <el-button text type="primary" :loading="loading" @click="load">刷新待办</el-button>
     </template>
     <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon />
@@ -29,6 +30,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import DataCard from '@/components/common/DataCard.vue'
 import ValidationWorkflowPanel from './ValidationWorkflowPanel.vue'
 import { listWorkflowTodos } from '@/api/workflow.js'
@@ -38,6 +40,7 @@ const props = defineProps({
   refreshKey: { type: Number, default: 0 }
 })
 const user = useUserStore()
+const router = useRouter()
 const items = ref([])
 const loading = ref(false)
 const error = ref('')

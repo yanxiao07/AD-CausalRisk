@@ -190,9 +190,15 @@ def _dca(labels, probabilities):
     points, treat_all = [], []
     n = len(labels)
     selected_counts = [sum(p >= threshold for p in probabilities) for threshold in DCA_THRESHOLDS]
-    # Suppress the whole curve if any threshold would expose a 1-4 person cell: publishing the
-    # remaining thresholds would still let a reader difference their way back to that cell.
-    jointly_suppressed = n < MIN_CELL or any(0 < count < MIN_CELL for count in selected_counts)
+    # Suppress the whole curve if any threshold would expose a 1-4 person cell, or if two
+    # adjacent thresholds differ by only 1-4 people. The latter is a difference attack even when
+    # both published selected counts are >=5.
+    adjacent_small_difference = any(
+        0 < abs(left - right) < MIN_CELL
+        for left, right in zip(selected_counts, selected_counts[1:]))
+    jointly_suppressed = (n < MIN_CELL
+                          or any(0 < count < MIN_CELL for count in selected_counts)
+                          or adjacent_small_difference)
     for threshold, count in zip(DCA_THRESHOLDS, selected_counts):
         selected = [p >= threshold for p in probabilities]
         odds = threshold / (1 - threshold)
@@ -229,7 +235,7 @@ def _dca(labels, probabilities):
         "model": points,
         "treatAll": treat_all,
         "selectNone": {"netBenefit": {"lower": 0.0, "upper": 0.0}},
-        "suppressionRule": "SUPPRESS_ANY_SELECTED_CELL_BELOW_FIVE",
+        "suppressionRule": "SUPPRESS_ANY_SELECTED_CELL_BELOW_FIVE_OR_ADJACENT_DIFFERENCE_BELOW_FIVE",
         "jointlySuppressed": jointly_suppressed,
         "clinicalUtilityEstablished": False,
         "clinicalThresholdRecommendation": None,

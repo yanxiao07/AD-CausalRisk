@@ -155,8 +155,13 @@ public class ResearchProjectService {
         requireAdmin(actor);
         String normalized = normalizeCode(code);
         requireProject(normalized);
+        // An explicit revocation is a durable decision. Revalidation repairs eligibility for
+        // ordinary cases, but it must not silently turn a revoked grant back into an approved one;
+        // only an explicit new grant may do that.
         List<EnrollmentRow> rows = jdbc.query("""
-                SELECT id,subject_id,researcher_id FROM validation_cohort_enrollment WHERE project_code=?
+                SELECT id,subject_id,researcher_id FROM validation_cohort_enrollment
+                WHERE project_code=? AND workflow_status NOT IN ('REVOKED','CLOSED')
+                  AND review_status <> 'REJECTED'
                 """, (row, i) -> new EnrollmentRow(row.getString(1), row.getLong(2), row.getLong(3)), normalized);
         int approved = 0;
         int reviewRequired = 0;
@@ -181,6 +186,16 @@ public class ResearchProjectService {
         audit.recordQuietly(actor.userId(), "VALIDATION_COHORT_REVALIDATED",
                 "project=" + normalized + " approved=" + approved + " reviewRequired=" + reviewRequired);
         return new Revalidation(approved, reviewRequired);
+    }
+
+    /** Used by workflow views so a removed project member cannot keep reading case details. */
+    @Transactional(readOnly = true)
+    public boolean isActiveMember(String projectCode, long userId) {
+        Integer count = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM research_project_member
+                WHERE project_code=? AND user_id=? AND active=TRUE
+                """, Integer.class, normalizeCode(projectCode), userId);
+        return count != null && count > 0;
     }
 
     /**
