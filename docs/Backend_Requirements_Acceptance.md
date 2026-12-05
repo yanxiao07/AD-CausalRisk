@@ -2,7 +2,7 @@
 
 本次是四环节研究主线的有界工程支撑：复用研究Python服务及现有Java工程，补齐业务权限、来源/质量、任务/结果持久化及管理接口；验收终点为独立的后端提交、可构建源码和对应检查。研究工程验收不替代研究模型或临床验收。
 
-基线为[业务设计](Design_Guide.md)及[集成约定](Integration_Contract.md)。[课程需求 V3.2](Course_SRS_V3_2.md)保留历史背景。[Java OpenAPI](../contracts/java-business.target.openapi.json) 共180个操作，迁移至V49。表格研究任务是新评估入口，旧规则接口服务历史任务回读。
+基线为[业务设计](Design_Guide.md)及[集成约定](Integration_Contract.md)。[课程需求 V3.2](Course_SRS_V3_2.md)保留历史背景。[Java OpenAPI](../contracts/java-business.target.openapi.json) 共183个操作，迁移至V51。表格研究任务是新评估入口，旧规则接口服务历史任务回读。
 
 ## 管理员职责
 
@@ -38,7 +38,7 @@
 
 ## 可重复检查
 
-- JDK 21：在 `backend` 运行 `mvnw.cmd -B -ntp verify`（Linux/macOS 为 `./mvnw -B -ntp verify`）。Windows独立H2的545项通过，0失败/错误/跳过；该基线的路由核对覆盖180个OpenAPI操作。V34–V40 的 MySQL 8 fresh/升级已验证；V41 已完成 MySQL 8 V1–V41 fresh 与 V40→V41 升级；V42 已完成 V1–V42 fresh 与 V41→V42 升级，验证预测表唯一键/外键/索引通过；V43/V44 已完成 MySQL 8 V1–V44 fresh 与 V42→V44 升级，工作流状态/事件表、外键、索引与 Hibernate 校验通过；V45–V49 的 P1 表目前仅 H2 验证，真实 MySQL 8 复验待补。
+- JDK 21：在 `backend` 运行 `mvnw.cmd -B -ntp verify`（Linux/macOS 为 `./mvnw -B -ntp verify`）。Windows独立H2的547项通过，0失败/错误/跳过；该基线的路由核对覆盖183个OpenAPI操作。V34–V40 的 MySQL 8 fresh/升级已验证；V41 已完成 MySQL 8 V1–V41 fresh 与 V40→V41 升级；V42 已完成 V1–V42 fresh 与 V41→V42 升级；V43/V44 已完成 V1–V44 fresh 与 V42→V44 升级；V45–V49 已完成 MySQL 8 V1–V49 fresh 与 V44→V49 升级；V50/V51 的独立观察项与性别字段目前仅 H2 验证，真实 MySQL 8 复验待补。
 - 仓库根目录：同一已安装测试依赖的Python执行`python -m unittest discover -s tests -p test_contracts_and_fixture.py -v`，5项契约/fixtures检查。旧规则计算用于回归检查。
 - 与真实Python的合成联调验证完整/BLOCKED/原始超界值、导入身份、输入不可变、审计和正常Java重启后的结果读取。客户端模拟测试与真实HTTP分别记录，不把Mock当算法或临床证据。
 - 表格研究通道用[真实 HTTP 验收](../backend/README.md#本地研究任务联调)验证独立 Python 进程、登录会话、已训练权重、人工快照、结果回读及权限。验收使用新内存 H2。

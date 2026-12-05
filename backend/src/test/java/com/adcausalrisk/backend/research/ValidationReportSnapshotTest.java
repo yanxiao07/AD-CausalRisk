@@ -49,7 +49,8 @@ class ValidationReportSnapshotTest {
         current = IntStream.range(0, 10).mapToObj(n -> new ValidationCohortService.Case("CASE-" + n,
                 scope.project(), "COMPLETED", LocalDate.of(2024, 1, 1), LocalDate.of(2026, 1, 1),
                 new BigDecimal("0.15"), "logistic / seven", scope.artifactSha256(), false,
-                String.format("%064d", n), Map.of("mmse", new BigDecimal("27")), LocalDate.of(2026, 1, 2), "NO_EVENT")).toList();
+                String.format("%064d", n), Map.of("mmse", new BigDecimal("27")), LocalDate.of(2026, 1, 2),
+                "NO_EVENT", null)).toList();
         cohort = mock(ValidationCohortService.class);
         when(cohort.projectCases(eq(actor), eq(scope.project()), anyInt())).thenAnswer(call -> current);
         when(cohort.projectGrants(actor, scope.project())).thenAnswer(call -> current.stream().map(ValidationCohortService.Case::caseCode).collect(Collectors.toSet()));
@@ -83,7 +84,8 @@ class ValidationReportSnapshotTest {
         var first = current.get(0);
         var changed = new ValidationCohortService.Case(first.caseCode(), first.project(), first.predictionStatus(),
                 first.indexDate(), first.horizonDate(), first.adRisk(), first.model(), first.artifactSha256(),
-                first.clinicalUse(), first.inputSha256(), first.inputs(), LocalDate.of(2025, 1, 1), "AD");
+                first.clinicalUse(), first.inputSha256(), first.inputs(), LocalDate.of(2025, 1, 1), "AD",
+                first.sex());
         current = java.util.stream.Stream.concat(java.util.stream.Stream.of(changed), current.stream().skip(1)).toList();
         assertThat(reports.latest(actor, scope)).isNull();
         var updated = reports.run(actor, scope);

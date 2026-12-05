@@ -5,7 +5,7 @@
 - 新增医生今日待办工作台 `GET /api/doctor/workbench`：高危研究/旧规则复核、随访逾期、质控异常、报告待签字、评估失败五组队列；只返回当前医生 MANAGE 的档案，异步卡片可跳转到带筛选的目标页。
 - 新增 `GET /api/subjects/{id}/care-gaps`：APOE、海马 MRI、无访视、随访缺失/到期、高危未复核，返回 `code/label/severity/nextAction`；患者 360 抽屉显示可点击补录卡片。
 - 新增验证病例状态机：`DRAFT → PENDING_ADMIN → AUTHORIZED → IN_ANALYSIS → REPORTED → DOCTOR_REVIEW → CLOSED`，旁路 `RETURNED/REVOKED`；V43 保存当前状态，V44 保存每次转移事件和审计；研究员/管理员/医生页面均接入待办与流转按钮。
-- 契约增至 **180 个操作（151 paths）**；后端 **545 项测试通过**；前端 **2483 modules 构建通过**。V43/V44 已完成 MySQL 8 V1–V44 fresh 与 V42→V44 升级，工作流状态/事件表、外键与 Hibernate 校验通过；V45–V49 的 P1 表目前仅 H2 验证，真实 MySQL 复验待补。
+- 契约增至 **183 个操作（153 paths）**；后端 **547 项测试通过**；前端 **2483 modules 构建通过**。V43/V44 已完成 MySQL 8 V1–V44 fresh 与 V42→V44 升级；V45–V49 已完成 MySQL 8 V1–V49 fresh 与 V44→V49 升级；V50/V51 的独立观察项与性别字段目前仅 H2 验证。
 - P1 产品功能：V45 患者主索引与多档案合并/回滚；V46 站内通知与铃铛；V47 审计 payload（脱敏）；V48 特征/观察项追加更正；V49 批量随访幂等批次；医生工作台增加失败任务明细页。
 
 ## 研究验证指标扩展（Phase 4）· 2026-12-03

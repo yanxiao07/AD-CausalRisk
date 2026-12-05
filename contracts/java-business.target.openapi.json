@@ -17227,6 +17227,130 @@
         },
         "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
       }
+    },
+    "/api/subjects/{subjectId}/observation-records": {
+      "get": {
+        "tags": [
+          "subject"
+        ],
+        "parameters": [
+          {
+            "name": "subjectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "List current subject observation records",
+        "operationId": "listSubjectObservationRecords",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
+      },
+      "post": {
+        "tags": [
+          "subject"
+        ],
+        "parameters": [
+          {
+            "name": "subjectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Create a subject observation record",
+        "operationId": "createSubjectObservationRecord",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
+      }
+    },
+    "/api/subjects/{subjectId}/observation-records/{observationId}": {
+      "put": {
+        "tags": [
+          "subject"
+        ],
+        "parameters": [
+          {
+            "name": "subjectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "observationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Append a corrected subject observation record version",
+        "operationId": "correctSubjectObservationRecord",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
+      }
     }
   },
   "components": {
@@ -19424,6 +19548,15 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "sex": {
+            "type": "string",
+            "enum": [
+              "FEMALE",
+              "MALE",
+              "OTHER",
+              "UNKNOWN"
+            ]
           }
         },
         "required": [
@@ -23860,6 +23993,51 @@
             }
           }
         }
+      },
+      "SubjectObservation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "subjectId": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date"
+          },
+          "source": {
+            "type": "string"
+          },
+          "missingReason": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "subjectId",
+          "name",
+          "observedAt",
+          "version",
+          "current"
+        ],
+        "additionalProperties": false
       }
     },
     "securitySchemes": {

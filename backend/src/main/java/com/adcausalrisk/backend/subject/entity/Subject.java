@@ -47,6 +47,9 @@ public class Subject {
     @Column(name = "data_version", nullable = false, length = 100)
     private String dataVersion;
 
+    @Column(name = "sex", length = 10)
+    private String sex;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -55,10 +58,16 @@ public class Subject {
     }
 
     public Subject(String subjectCode, String alias, Status status, String dataVersion, Instant createdAt) {
+        this(subjectCode, alias, status, dataVersion, null, createdAt);
+    }
+
+    public Subject(
+            String subjectCode, String alias, Status status, String dataVersion, String sex, Instant createdAt) {
         this.subjectCode = subjectCode;
         this.alias = alias;
         this.status = status;
         this.dataVersion = dataVersion;
+        this.sex = sex;
         this.createdAt = createdAt;
     }
 
@@ -80,6 +89,14 @@ public class Subject {
 
     public String getDataVersion() {
         return dataVersion;
+    }
+
+    public String getSex() {
+        return sex;
+    }
+
+    public void changeSex(String sex) {
+        this.sex = sex;
     }
 
     public Instant getCreatedAt() {

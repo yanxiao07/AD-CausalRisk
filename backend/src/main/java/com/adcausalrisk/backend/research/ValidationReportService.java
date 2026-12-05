@@ -200,7 +200,7 @@ class ValidationReportService {
         var bound = selected.stream().map(item -> new BoundCase(item.caseCode(), item.inputSha256(),
                 item.indexDate().toString(), item.observedDate() == null ? null : item.observedDate().toString(),
                 new Sample(item.outcome24m(), item.adRisk().stripTrailingZeros(),
-                        input(item, "age_years"), null, input(item, "mmse")))).toList();
+                        input(item, "age_years"), item.sex(), input(item, "mmse")))).toList();
         boolean synthetic = syntheticCare.enabled() && selected.stream().allMatch(item -> Boolean.FALSE.equals(item.clinicalUse()));
         return new FrozenSnapshot(METHOD, scope, synthetic, bound);
     }

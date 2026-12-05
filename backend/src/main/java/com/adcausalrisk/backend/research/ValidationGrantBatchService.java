@@ -110,6 +110,10 @@ public class ValidationGrantBatchService {
         Preview preview = previewInternal(new PreviewRequest(request.projectCode(), request.subjectCodes(),
                 request.researcherUsernames(), request.authorizationRef()));
         if (!preview.previewHash().equals(request.previewHash())) {
+            BatchResult replay = findBatch(actor, idempotencyKey, request.previewHash());
+            if (replay != null) {
+                return replay;
+            }
             throw new BusinessException(ErrorCode.PREVIEW_STALE, "预览已失效，请重新预览后再提交");
         }
         if (preview.skippedCount() > 0) {
