@@ -9,9 +9,12 @@
         </div>
       </div>
 
-      <el-button class="patient__logout" size="large" text @click="onLogout">
-        退出登录
-      </el-button>
+      <div class="patient__actions">
+        <NotificationBell />
+        <el-button class="patient__logout" size="large" text @click="onLogout">
+          退出登录
+        </el-button>
+      </div>
     </header>
 
     <main class="patient__main">
@@ -28,6 +31,7 @@
 import { useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { logout } from '@/api/auth.js'
+import NotificationBell from '@/components/common/NotificationBell.vue'
 
 const router = useRouter()
 
@@ -59,6 +63,12 @@ async function onLogout() {
   min-height: 100vh;
   background: var(--page-glow), var(--bg-soft);
   color: var(--ink);
+}
+
+.patient__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .patient__bar {

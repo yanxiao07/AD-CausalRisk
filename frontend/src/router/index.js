@@ -141,6 +141,12 @@ const routes = [
     meta: { title: '验证资料授权', layout: 'sidebar', roles: ['ADMIN'] }
   },
   {
+    path: '/admin/patients',
+    name: 'PatientIdentity',
+    component: () => import('../views/admin/PatientIdentity.vue'),
+    meta: { title: '多档案身份核对', layout: 'sidebar', roles: ['ADMIN'] }
+  },
+  {
     path: '/reports',
     name: 'ReportList',
     beforeEnter: to => {

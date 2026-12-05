@@ -4,6 +4,8 @@
 
 **V42 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V42 fresh** 与 **V41→V42 升级**；`validation_case_prediction` 的主键、`(subject_id,artifact_sha256,snapshot_id)` 唯一约束、subject/snapshot 外键、索引与 Hibernate `validate` 均通过。
 
+**V45–V49 状态**：患者主索引、站内通知、审计 payload、特征/观察项更正与批量随访五组表目前仅通过 H2 迁移验证；尚未在真实 MySQL 8 执行 fresh/upgrade，上线前必须补测。
+
 **V43/V44 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V44 fresh** 与 **V42→V44 升级**；`validation_cohort_enrollment.workflow_status`、`validation_workflow_event` 的主键、外键、索引、CHECK 与 Hibernate `validate` 均通过。生产部署、真实进程中断演练仍待补做。
 
 **V41 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V41 fresh** 与 **V40→V41 升级**；`research_cohort_version` / `research_cohort_case` 的主键、外键、唯一约束、`validation_follow_up` 的失访列与 Hibernate `validate` 均通过。上线前仍需按生产参数复跑部署与备份恢复。

@@ -14,3 +14,6 @@ export const setResearchProjectMember = (code, data) =>
 
 export const revalidateResearchProject = code =>
   request.post(`/admin/research-projects/${encodeURIComponent(code)}/revalidate`, {}, { silent: true })
+
+export const listExpiringResearchProjects = (days = 30) =>
+  request.get('/admin/research-projects/expiring', { params: { days }, silent: true })

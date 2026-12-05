@@ -3,6 +3,7 @@ package com.adcausalrisk.backend.research;
 import com.adcausalrisk.backend.audit.AuditService;
 import com.adcausalrisk.backend.common.BusinessException;
 import com.adcausalrisk.backend.common.ErrorCode;
+import com.adcausalrisk.backend.notification.NotificationService;
 import com.adcausalrisk.backend.security.AppUserPrincipal;
 import com.adcausalrisk.backend.subject.SubjectAccessPolicy;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,15 +27,17 @@ public class ValidationWorkflowService {
     private final AuditService audit;
     private final SubjectAccessPolicy access;
     private final ResearchProjectService projects;
+    private final NotificationService notifications;
     private final Clock clock;
 
     public ValidationWorkflowService(
             JdbcTemplate jdbc, AuditService audit, SubjectAccessPolicy access,
-            ResearchProjectService projects, Clock clock) {
+            ResearchProjectService projects, NotificationService notifications, Clock clock) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.access = access;
         this.projects = projects;
+        this.notifications = notifications;
         this.clock = clock;
     }
 
@@ -90,6 +93,7 @@ public class ValidationWorkflowService {
         audit.recordQuietly(actor.userId(), "VALIDATION_WORKFLOW_" + action,
                 "enrollmentId=" + row.enrollmentId() + " " + row.status() + "->" + decision.nextStatus()
                         + (comment == null ? "" : " comment=" + comment));
+        notifyNextRole(row, action, decision);
         return view(actor, enrollmentId);
     }
 
@@ -239,6 +243,19 @@ public class ValidationWorkflowService {
         if (actor.roleCodes().contains("DOCTOR")) return "DOCTOR";
         if (actor.roleCodes().contains("RESEARCHER")) return "RESEARCHER";
         return null;
+    }
+
+    private void notifyNextRole(CaseRow row, String action, Decision decision) {
+        if (decision.nextRole() == null || decision.nextRole().isBlank()) return;
+        String target = switch (decision.nextRole()) {
+            case "ADMIN" -> "/admin/validation";
+            case "RESEARCHER" -> "/researcher";
+            case "DOCTOR" -> "/reviews?tab=research";
+            default -> null;
+        };
+        String title = "验证病例待处理：" + row.subjectCode();
+        String detail = row.project() + " · " + action + " → " + decision.nextStatus();
+        notifications.createForRole(decision.nextRole(), title, detail, target, clock.instant());
     }
 
     private BusinessException invalid() {

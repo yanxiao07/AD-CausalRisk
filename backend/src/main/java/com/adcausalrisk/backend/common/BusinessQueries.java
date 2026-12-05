@@ -160,7 +160,7 @@ public class BusinessQueries {
         switch (kind) {
             case "subjects" -> {
                 from = "subject s";
-                select = "s.*";
+                select = "s.id,s.subject_code,s.alias,s.status,s.data_version,s.created_at";
                 id = "s.id";
                 date = "s.created_at";
                 where = scope(id, user, false);

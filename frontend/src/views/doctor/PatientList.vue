@@ -612,6 +612,11 @@
                   </template>
                 </el-table-column>
                 <el-table-column prop="recordedAt" label="日期" min-width="112" />
+                <el-table-column label="操作" width="90">
+                  <template #default="{ row }">
+                    <el-button link type="primary" @click="openFeatureCorrection(row)">更正</el-button>
+                  </template>
+                </el-table-column>
               </el-table>
             </section>
 
@@ -758,6 +763,13 @@
       :subject-id="selected.id"
       @saved="onRecordSaved"
     />
+    <FeatureCorrectionDialog
+      v-if="selected"
+      v-model="featureCorrectionOpen"
+      :subject-id="selected.id"
+      :feature="featureCorrectionTarget"
+      @saved="onRecordSaved"
+    />
 
     <!-- 追加访视更正：原版本保留，人工审计可追溯 -->
     <VisitCorrectionDialog
@@ -828,6 +840,7 @@ import SubjectFormDialog from '@/components/subject/SubjectFormDialog.vue'
 import DoctorArchiveIntake from '@/components/subject/DoctorArchiveIntake.vue'
 import VisitRecordDialog from '@/components/subject/VisitRecordDialog.vue'
 import FeatureRecordDialog from '@/components/subject/FeatureRecordDialog.vue'
+import FeatureCorrectionDialog from '@/components/subject/FeatureCorrectionDialog.vue'
 import { featureFields } from '@/components/subject/featureFields.js'
 import ObservationRecordDialog from '@/components/subject/ObservationRecordDialog.vue'
 import DataProvenancePanel from '@/components/subject/DataProvenancePanel.vue'
@@ -891,6 +904,8 @@ const visitDialogOpen = ref(false)
 const visitInitial = ref(null)
 const featureDialogOpen = ref(false)
 const featureInitial = ref('')
+const featureCorrectionOpen = ref(false)
+const featureCorrectionTarget = ref(null)
 const observationDialogOpen = ref(false)
 const graphDiffOpen = ref(false)
 const qualityCheckOpen = ref(false)
@@ -1027,6 +1042,11 @@ function openFeatureRecord(code = '') {
   featureInitial.value = code
   drawerTab.value = 'records'
   featureDialogOpen.value = true
+}
+
+function openFeatureCorrection(feature) {
+  featureCorrectionTarget.value = feature
+  featureCorrectionOpen.value = true
 }
 
 function handleCareGapAction(action) {

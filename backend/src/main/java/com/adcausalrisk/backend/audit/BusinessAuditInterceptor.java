@@ -102,15 +102,39 @@ public class BusinessAuditInterceptor implements HandlerInterceptor {
                 auth != null && auth.getPrincipal() instanceof AppUserPrincipal user
                         ? user.userId()
                         : (Long) request.getAttribute("auditActor");
-        audit.recordQuietly(
-                actor,
-                event,
+        String summary =
                 method
                         + " "
                         + path
                         + " HTTP "
                         + response.getStatus()
                         + " "
-                        + java.util.Objects.toString(request.getAttribute("auditObjects"), ""));
+                        + java.util.Objects.toString(request.getAttribute("auditObjects"), "");
+        String requestBody = null;
+        if (request instanceof org.springframework.web.util.ContentCachingRequestWrapper wrapper) {
+            requestBody =
+                    new String(
+                            wrapper.getContentAsByteArray(),
+                            java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String responseBody = null;
+        if (response
+                instanceof
+                org.springframework.web.util.ContentCachingResponseWrapper wrapper) {
+            String responseType = wrapper.getContentType();
+            if (responseType != null
+                    && (responseType.contains("json") || responseType.startsWith("text/"))) {
+                responseBody =
+                        new String(
+                                wrapper.getContentAsByteArray(),
+                                java.nio.charset.StandardCharsets.UTF_8);
+            }
+        }
+        if ((requestBody != null && !requestBody.isBlank())
+                || (responseBody != null && !responseBody.isBlank())) {
+            audit.recordWithPayloadQuietly(actor, event, summary, requestBody, responseBody);
+        } else {
+            audit.recordQuietly(actor, event, summary);
+        }
     }
 }
