@@ -1,0 +1,540 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import puppeteer from 'puppeteer-core'
+
+const BASE = process.env.E2E_BASE_URL || 'http://127.0.0.1:5173'
+const CHROME = process.env.E2E_CHROME
+  || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+const OUT = path.resolve(process.cwd(), '.tmp/e2e-core')
+fs.mkdirSync(OUT, { recursive: true })
+
+const ACCOUNTS = {
+  doctor: { id: 11, username: 'doctor', roles: ['DOCTOR'], menus: [] },
+  admin: { id: 1, username: 'admin', roles: ['ADMIN'], menus: [] },
+  researcher: { id: 12, username: 'researcher', roles: ['RESEARCHER'], menus: [] },
+  patient: { id: 21, username: 'patient', roles: ['PATIENT'], menus: [] }
+}
+
+const SUBJECT = {
+  id: 101,
+  subjectCode: 'CARE-E2E-101',
+  alias: '慢病随访演示档案',
+  status: 'ACTIVE',
+  dataVersion: 'care-e2e-101',
+  archiveType: 'CARE',
+  createdAt: '2026-01-08T09:10:00+08:00'
+}
+
+function envelope(data) {
+  return {
+    code: 0,
+    message: 'OK',
+    data,
+    errorCode: null,
+    traceId: 'e2e-trace',
+    timestamp: new Date().toISOString()
+  }
+}
+
+function createMockState() {
+  const state = {
+    session: null,
+    requests: [],
+    workflowStatus: 'PENDING_ADMIN',
+    consent: {
+      bound: true,
+      decided: true,
+      researchUse: true,
+      followUpContact: false,
+      history: [
+        { recordedAt: '2026-01-10T10:00:00+08:00', researchUse: true, followUpContact: false }
+      ],
+      updatedAt: '2026-01-10T10:00:00+08:00'
+    },
+    workflows: {
+      'enr-e2e-1': {
+        enrollmentId: 'enr-e2e-1',
+        subjectCode: 'CARE-E2E-101',
+        project: '真实世界验证项目',
+        status: 'PENDING_ADMIN',
+        history: [
+          {
+            id: 1, action: 'CREATE', fromStatus: null, toStatus: 'DRAFT',
+            actorName: '医生', comment: '门诊发现认知下降', nextRole: 'DOCTOR',
+            createdAt: '2026-01-12T09:00:00+08:00'
+          },
+          {
+            id: 2, action: 'ACCEPT', fromStatus: 'DRAFT', toStatus: 'PENDING_ADMIN',
+            actorName: '管理员', comment: '受理', nextRole: 'ADMIN',
+            createdAt: '2026-01-12T10:00:00+08:00'
+          }
+        ]
+      }
+    }
+  }
+  return state
+}
+
+function workbench() {
+  const queue = (count, target, title) => ({
+    count,
+    target,
+    items: count
+      ? [{ alias: '高危患者甲', subjectCode: 'CARE-E2E-101', title, target }]
+      : []
+  })
+  return {
+    highRiskResearch: queue(2, '/reviews?tab=research', '研究复核'),
+    highRiskLegacy: queue(1, '/reviews?tab=legacy', '旧规则复核'),
+    followUpOverdue: queue(3, '/follow-ups', '随访逾期'),
+    qualityExceptions: queue(4, '/quality', '质控异常'),
+    reportsUnsigned: queue(0, '/reports', '报告待签字'),
+    failedAssessments: queue(0, '/tasks?status=FAILED', '评估失败')
+  }
+}
+
+function careGaps() {
+  return {
+    gaps: [
+      {
+        code: 'APOE_E4_MISSING',
+        label: '补充 APOE ε4 基因检测',
+        severity: 'WARN',
+        detail: '当前档案缺少 APOE ε4，补录后才能用于研究模型评估。',
+        nextAction: { type: 'ADD_FEATURE_APOE', label: '补录 APOE ε4' }
+      },
+      {
+        code: 'FOLLOW_UP_DUE',
+        label: '安排 24 个月结局随访',
+        severity: 'INFO',
+        detail: '用于验证队列的结局随访尚未安排。',
+        nextAction: { type: 'SCHEDULE_FOLLOW_UP', label: '安排随访' }
+      }
+    ]
+  }
+}
+
+function eventBody(req) {
+  try {
+    return req.postData() ? JSON.parse(req.postData()) : null
+  } catch {
+    return req.postData()
+  }
+}
+
+async function handleApi(state, req) {
+  const url = new URL(req.url())
+  const pathname = url.pathname
+  const method = req.method()
+  const body = eventBody(req)
+  state.requests.push({ method, path: pathname, body, headers: req.headers() })
+
+  if (pathname === '/api/auth/login' && method === 'POST') {
+    const username = String(body?.username || '')
+    const user = ACCOUNTS[username]
+    assert.ok(user, `unknown mocked account: ${username}`)
+    state.session = user
+    return envelope(user)
+  }
+  if (pathname === '/api/me') {
+    assert.ok(state.session, 'unauthorized /api/me without login')
+    return envelope(state.session)
+  }
+  if (pathname === '/api/auth/csrf') {
+    return envelope({ token: 'e2e-csrf-token', headerName: 'X-CSRF-TOKEN' })
+  }
+  if (pathname === '/api/auth/logout') {
+    state.session = null
+    return envelope(null)
+  }
+  if (pathname === '/api/notifications/unread-count') {
+    return envelope({ count: 0 })
+  }
+  if (pathname === '/api/doctor/workbench') {
+    return envelope(workbench())
+  }
+  if (pathname === '/api/subjects' && method === 'GET') {
+    return envelope({ items: [SUBJECT], page: 1, pageSize: 20, total: 1 })
+  }
+  if (pathname === '/api/subjects/101' && method === 'GET') {
+    return envelope({ subject: SUBJECT, visits: [], features: [] })
+  }
+  if (pathname === '/api/subjects/101/capabilities') {
+    return envelope({
+      readRaw: true, manage: true, record: true, writeClinical: true, requestAssessment: true
+    })
+  }
+  if (pathname === '/api/subjects/101/care-gaps') {
+    return envelope(careGaps())
+  }
+  if (pathname === '/api/patient-account-requests/status') {
+    return envelope({ canApply: false, qualityStatus: 'PASS', accountStatus: 'ISSUED' })
+  }
+  if (pathname === '/api/doctor/validation-candidates/options') {
+    return envelope([
+      {
+        projectCode: 'E2E-PROJECT',
+        name: '真实世界验证项目',
+        researchers: [{ userId: 12, username: 'researcher', displayName: '研究医生' }]
+      }
+    ])
+  }
+  if (pathname === '/api/doctor/validation-candidates' && method === 'POST') {
+    return envelope({ enrollmentId: 'enr-draft-1', status: 'DRAFT' })
+  }
+  if (pathname === '/api/admin/research-projects') {
+    return envelope([])
+  }
+  if (pathname === '/api/admin/research-projects/expiring') {
+    return envelope([])
+  }
+  if (pathname === '/api/quality-checks') {
+    return envelope({ items: [], page: 1, pageSize: 5, total: 0 })
+  }
+  if (pathname === '/api/import-jobs') {
+    return envelope({ items: [], page: 1, pageSize: 1, total: 0 })
+  }
+  if (pathname === '/api/research/table-assessment-tasks/summary') {
+    return envelope({ tasksToday: 0, completedToday: 0, failedToday: 0, recent: [] })
+  }
+  if (pathname === '/api/research/validation-cohort') {
+    return envelope({ items: [], page: 1, pageSize: 20, total: 0 })
+  }
+  if (pathname === '/api/research/validation-cohort/workflow/todos') {
+    const roles = state.session?.roles || []
+    const status = roles.includes('ADMIN') ? 'PENDING_ADMIN' : 'AUTHORIZED'
+    return envelope([
+      {
+        enrollmentId: 'enr-e2e-1',
+        subjectCode: 'CARE-E2E-101',
+        alias: '慢病随访演示档案',
+        project: '真实世界验证项目',
+        status,
+        nextAction: status === 'PENDING_ADMIN' ? 'AUTHORIZE' : 'START'
+      }
+    ])
+  }
+  if (pathname === '/api/research/validation-cohort/enr-e2e-1/workflow') {
+    if (method === 'POST') {
+      const action = String(body?.action || '')
+      const map = {
+        ACCEPT: 'PENDING_ADMIN',
+        AUTHORIZE: 'AUTHORIZED',
+        START: 'IN_ANALYSIS',
+        REPORT: 'REPORTED',
+        START_REVIEW: 'DOCTOR_REVIEW',
+        CLOSE: 'CLOSED',
+        RETURN: 'RETURNED',
+        REVOKE: 'REVOKED'
+      }
+      const workflow = state.workflows['enr-e2e-1']
+      workflow.status = map[action] || workflow.status
+      workflow.history = [
+        ...workflow.history,
+        {
+          id: workflow.history.length + 1,
+          action,
+          fromStatus: workflow.history.at(-1)?.toStatus || null,
+          toStatus: workflow.status,
+          actorName: state.session?.username || 'tester',
+          comment: body?.comment || '',
+          nextRole: 'ADMIN',
+          createdAt: new Date().toISOString()
+        }
+      ]
+      return envelope(workflow)
+    }
+    return envelope(state.workflows['enr-e2e-1'])
+  }
+  if (pathname === '/api/patients/me/consent' && method === 'GET') {
+    return envelope(state.consent)
+  }
+  if (pathname === '/api/patients/me/consent' && method === 'PUT') {
+    state.consent = {
+      ...state.consent,
+      researchUse: Boolean(body?.researchUse),
+      followUpContact: Boolean(body?.followUpContact),
+      updatedAt: new Date().toISOString(),
+      history: [
+        {
+          recordedAt: new Date().toISOString(),
+          researchUse: Boolean(body?.researchUse),
+          followUpContact: Boolean(body?.followUpContact)
+        },
+        ...state.consent.history
+      ]
+    }
+    return envelope(state.consent)
+  }
+  if (pathname === '/api/patients/me/timeline') {
+    return envelope({
+      bound: true,
+      subjectCode: 'CARE-E2E-101',
+      alias: '慢病随访演示档案',
+      events: [
+        {
+          type: 'FOLLOW_UP',
+          occurredAt: '2026-06-01T09:00:00+08:00',
+          title: '医生安排了 24 个月结局随访',
+          detail: '随访日期：2026-12-01；请按时到记忆门诊复查。',
+          status: '已确认'
+        },
+        {
+          type: 'ASSESSMENT',
+          occurredAt: '2026-02-10T10:00:00+08:00',
+          title: '医生说明：目前风险可控',
+          detail: '建议保持规律作息，按计划复诊。',
+          status: '已发布'
+        },
+        {
+          type: 'VISIT',
+          occurredAt: '2026-01-08T09:10:00+08:00',
+          title: '完成基线访视',
+          detail: 'MMSE 26 / MoCA 22 / CDR-SB 0.5',
+          values: [
+            { label: 'MMSE', value: '26' },
+            { label: 'MoCA', value: '22' }
+          ]
+        }
+      ]
+    })
+  }
+  if (pathname === '/api/patients/me/consent-history') {
+    return envelope({ items: state.consent.history })
+  }
+  return envelope({})
+}
+
+async function installMock(page, state) {
+  await page.setRequestInterception(true)
+  page.on('request', req => {
+    let requested
+    try { requested = new URL(req.url()) } catch { requested = null }
+    if (!requested || requested.origin !== new URL(BASE).origin || !requested.pathname.startsWith('/api/')) {
+      void req.continue()
+      return
+    }
+    void (async () => {
+      try {
+        const data = await handleApi(state, req)
+        await req.respond({
+          status: 200,
+          contentType: 'application/json; charset=utf-8',
+          body: JSON.stringify(data)
+        })
+      } catch (err) {
+        await req.respond({
+          status: 500,
+          contentType: 'application/json; charset=utf-8',
+          body: JSON.stringify(envelope({ message: String(err?.message || err) }))
+        })
+      }
+    })()
+  })
+}
+
+async function login(page, role) {
+  await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' })
+  await page.waitForSelector(`.role-card[data-role="${role}"]`)
+  await page.click(`.role-card[data-role="${role}"]`)
+  await page.click('#username', { clickCount: 3 })
+  await page.keyboard.press('Backspace')
+  await page.type('#username', role)
+  await page.click('#password', { clickCount: 3 })
+  await page.keyboard.press('Backspace')
+  await page.type('#password', 'DemoPass!2026')
+  await page.click('#submit-btn')
+  const home = role === 'doctor' ? '/doctor'
+    : role === 'admin' ? '/admin'
+      : role === 'researcher' ? '/researcher' : '/patient'
+  await page.waitForFunction(target => location.pathname === target, {}, home)
+}
+
+async function selectFirstOption(page, index) {
+  const wrappers = await page.$$('.el-dialog .el-select__wrapper')
+  assert.ok(wrappers[index], `select ${index} not found`)
+  await wrappers[index].click()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+}
+
+async function clickButtonByText(page, selector, text) {
+  await page.waitForFunction(
+    (sel, label) => [...document.querySelectorAll(sel)].some(
+      el => el.textContent.trim().includes(label)
+    ),
+    {},
+    selector,
+    text
+  )
+  const clicked = await page.evaluate((sel, label) => {
+    const target = [...document.querySelectorAll(sel)].find(
+      el => el.textContent.trim().includes(label)
+    )
+    if (!target) return false
+    target.click()
+    return true
+  }, selector, text)
+  assert.equal(clicked, true, `button not found: ${text}`)
+}
+
+async function bodyText(page) {
+  return page.evaluate(() => document.body?.innerText || '')
+}
+
+async function runTest(browser, name, fn) {
+  const context = await browser.createBrowserContext()
+  const page = await context.newPage()
+  await page.setViewport({ width: 1440, height: 1000 })
+  const state = createMockState()
+  await installMock(page, state)
+  const pageErrors = []
+  page.on('pageerror', err => pageErrors.push(String(err?.message || err)))
+  try {
+    await fn(page, state)
+    if (pageErrors.length) {
+      throw new Error(`pageerror: ${pageErrors.join(' | ')}`)
+    }
+    console.log(`PASS ${name}`)
+    return true
+  } catch (err) {
+    const shot = path.join(OUT, `${name.replace(/[^a-z0-9-]+/gi, '-')}.png`)
+    try { await page.screenshot({ path: shot, fullPage: true }) } catch { /* ignore */ }
+    console.error(`FAIL ${name}: ${err?.message || err}`)
+    console.error(`     screenshot: ${shot}`)
+    return false
+  } finally {
+    await context.close()
+  }
+}
+
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: 'new',
+  args: ['--no-sandbox', '--disable-dev-shm-usage']
+})
+
+const cases = [
+  ['D1-doctor-workbench-five-queues', async (page) => {
+    await login(page, 'doctor')
+    await page.waitForSelector('.queue-card')
+    const cards = await page.$$eval('.queue-card', nodes => nodes.map(node => ({
+      label: node.querySelector('.queue-card__label')?.textContent?.trim() || '',
+      count: node.querySelector('.queue-card__count')?.textContent?.trim() || ''
+    })))
+    assert.equal(cards.length, 5, 'expected five queue cards')
+    assert.equal(cards[0].count, '3', 'risk card must sum research + legacy')
+    assert.ok(cards.some(card => card.label.includes('高危未复核')), 'missing risk queue')
+    assert.ok(cards.some(card => card.label.includes('随访逾期')), 'missing follow-up queue')
+    await page.click('.queue-card--risk .split-link')
+    await page.waitForFunction(() => location.pathname === '/reviews')
+  }],
+
+  ['D2-care-gap-and-doctor-draft', async (page, state) => {
+    await login(page, 'doctor')
+    await page.goto(`${BASE}/subjects?subjectId=101`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.care-gap__item')
+    const titles = await page.$$eval('.care-gap__title-row strong', nodes => nodes.map(n => n.textContent.trim()))
+    assert.ok(titles.some(text => text.includes('APOE')), 'APOE care gap not rendered')
+    assert.ok(titles.some(text => text.includes('随访')), 'follow-up care gap not rendered')
+    await clickButtonByText(page, '.care-gap__item .el-button', '补录 APOE')
+    await page.waitForSelector('.el-dialog', { visible: true })
+    assert.ok((await bodyText(page)).includes('补录检验和影像结果'), 'feature dialog did not open')
+    await page.click('.el-dialog .el-button');
+    await page.waitForSelector('.el-dialog', { visible: false }).catch(() => {})
+
+    await page.waitForSelector('.drawer__actions')
+    await clickButtonByText(page, '.drawer__actions .el-button', '标记为验证病例')
+    await page.waitForSelector('.el-dialog', { visible: true })
+    await selectFirstOption(page, 0)
+    await selectFirstOption(page, 1)
+    await page.type('.el-dialog textarea', '门诊发现认知下降，建议纳入验证队列。')
+    await clickButtonByText(page, '.el-dialog .el-button', '确认标记')
+    await page.waitForFunction(() => document.body.innerText.includes('已标记为验证病例'))
+    const candidate = state.requests.find(r => r.path === '/api/doctor/validation-candidates' && r.method === 'POST')
+    assert.ok(candidate, 'candidate POST was not sent')
+    assert.equal(candidate.body.subjectId, 101)
+    assert.equal(candidate.body.projectCode, 'E2E-PROJECT')
+  }],
+
+  ['X1-admin-approves-workflow', async (page, state) => {
+    await login(page, 'admin')
+    await page.goto(`${BASE}/admin/validation`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.todo-row')
+    await page.click('.todo-row')
+    await page.waitForSelector('.workflow-buttons')
+    await clickButtonByText(page, '.workflow-buttons .el-button', '批准授权')
+    await page.waitForFunction(() => document.body.innerText.includes('已授权'))
+    const post = state.requests.find(r => r.path === '/api/research/validation-cohort/enr-e2e-1/workflow' && r.method === 'POST')
+    assert.ok(post, 'workflow POST was not sent')
+    assert.equal(post.body.action, 'AUTHORIZE')
+    assert.equal(state.workflows['enr-e2e-1'].status, 'AUTHORIZED')
+  }],
+
+  ['X1-researcher-starts-analysis', async (page, state) => {
+    state.workflows['enr-e2e-1'].status = 'AUTHORIZED'
+    await login(page, 'researcher')
+    await page.goto(`${BASE}/researcher`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.todo-row')
+    await page.click('.todo-row')
+    await page.waitForSelector('.workflow-buttons')
+    await clickButtonByText(page, '.workflow-buttons .el-button', '开始验证分析')
+    await page.waitForFunction(() => document.body.innerText.includes('验证分析中'))
+    const post = state.requests.find(r => r.path === '/api/research/validation-cohort/enr-e2e-1/workflow' && r.method === 'POST')
+    assert.ok(post, 'researcher workflow POST was not sent')
+    assert.equal(post.body.action, 'START')
+  }],
+
+  ['patient-consent-toggle', async (page, state) => {
+    await login(page, 'patient')
+    await page.goto(`${BASE}/patient/consent`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.switch-row')
+    const switches = await page.$$('.switch-row .el-switch__core')
+    assert.equal(switches.length, 2, 'expected two consent switches')
+    await switches[0].click()
+    await switches[1].click()
+    await page.waitForFunction(() => {
+      const items = [...document.querySelectorAll('.switch-row .el-switch')]
+      return items.length === 2 && !items[0].classList.contains('is-checked') && items[1].classList.contains('is-checked')
+    })
+    await page.click('.consent-actions .el-button')
+    await page.waitForFunction(() => document.body.innerText.includes('已保存'))
+    const put = state.requests.find(r => r.path === '/api/patients/me/consent' && r.method === 'PUT')
+    assert.ok(put, 'consent PUT was not sent')
+    assert.equal(put.body.researchUse, false)
+    assert.equal(put.body.followUpContact, true)
+    assert.equal(put.headers['x-csrf-token'], 'e2e-csrf-token')
+  }],
+
+  ['patient-timeline-events', async (page) => {
+    await login(page, 'patient')
+    await page.goto(`${BASE}/patient/timeline`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.timeline-item')
+    const items = await page.$$eval('.timeline-item', nodes => nodes.map(node => ({
+      kind: node.querySelector('.timeline-kind')?.textContent?.trim() || '',
+      title: node.querySelector('.timeline-title')?.textContent?.trim() || ''
+    })))
+    assert.equal(items.length, 3, 'expected three timeline events')
+    assert.ok(items[0].kind.includes('复诊'), 'follow-up event should be first')
+    assert.ok(items[0].title.includes('结局随访'), 'follow-up title missing')
+    assert.ok(items[1].title.includes('医生说明'), 'doctor statement missing')
+    assert.ok(items[2].kind.includes('访视'), 'baseline visit should be last')
+  }],
+
+  ['patient-cannot-open-doctor-page', async (page) => {
+    await login(page, 'patient')
+    await page.goto(`${BASE}/doctor`, { waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => location.pathname === '/401')
+    assert.ok((await bodyText(page)).includes('没有访问权限'), 'missing 401 permission message')
+  }]
+]
+
+let failed = 0
+for (const [name, fn] of cases) {
+  const ok = await runTest(browser, name, fn)
+  if (!ok) failed += 1
+}
+await browser.close()
+console.log(`\nE2E core pages: ${cases.length - failed}/${cases.length} passed`)
+if (failed > 0) process.exitCode = 1

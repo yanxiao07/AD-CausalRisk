@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.*;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
@@ -16,7 +17,9 @@ import java.util.*;
 @SpringBootTest
 @ActiveProfiles("test")
 class BusinessContractCoverageTest {
-    @Autowired RequestMappingHandlerMapping mappings;
+    @Autowired
+    @Qualifier("requestMappingHandlerMapping")
+    RequestMappingHandlerMapping mappings;
 
     private String normalized(String value) {
         return value.replaceAll("\\{[^}]+}", "{}");

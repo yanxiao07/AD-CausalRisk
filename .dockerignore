@@ -1,0 +1,12 @@
+.git
+.gitignore
+.venv
+.tmp
+**/__pycache__
+**/*.pyc
+**/target
+**/node_modules
+**/dist
+runtime
+frontend/.tmp
+backend/.tmp

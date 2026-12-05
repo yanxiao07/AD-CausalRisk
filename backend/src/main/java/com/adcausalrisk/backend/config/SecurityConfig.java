@@ -73,6 +73,9 @@ public class SecurityConfig {
                         // The token itself is not a credential; it must be obtainable before login
                         // and after a page reload when only the session cookie survives.
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
+                        // Container/load-balancer probes. Keep the surface to health only;
+                        // actuator's other endpoints are not exposed in application.yml.
+                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
                         // Container error dispatch. Without this, a failed request could answer
                         // 403 while trying to render its own error.
                         .requestMatchers("/error").permitAll()
