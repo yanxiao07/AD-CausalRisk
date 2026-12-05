@@ -743,6 +743,136 @@ class SubjectApiTest {
     // ===================================================================
 
     @Test
+    void approvedValidationGrantOpensOnlyThatCareArchiveToResearcher() throws Exception {
+        MockHttpSession researcher = login("researcher");
+        Long researcherId = userId("researcher");
+        Subject care =
+                subjectRepository.save(
+                        new Subject(
+                                "CARE-GRANT-OPEN",
+                                "已授权研究档案",
+                                Status.ACTIVE,
+                                "care-grant-open",
+                                Instant.now()));
+
+        assertThat(subjectCodesIn(bodyOf(mockMvc.perform(get("/api/subjects").session(researcher))
+                        .andExpect(status().isOk()).andReturn())))
+                .as("without an approved enrollment the CARE archive must stay hidden")
+                .doesNotContain("CARE-GRANT-OPEN");
+        mockMvc.perform(get("/api/subjects/" + care.getId()).session(researcher))
+                .andExpect(status().isForbidden());
+
+        String projectCode = "CARE-GRANT-" + System.nanoTime();
+        jdbc.update(
+                """
+                INSERT INTO research_project
+                    (project_code,name,status,ethics_ref,approval_expires_at,created_by,created_at,updated_at)
+                VALUES (?,?,'ACTIVE',?,?,?,?,?)
+                """,
+                projectCode,
+                "CARE grant access test",
+                "ETHICS-GRANT",
+                LocalDate.now().plusYears(1),
+                userId("admin"),
+                java.sql.Timestamp.from(Instant.now()),
+                java.sql.Timestamp.from(Instant.now()));
+        jdbc.update(
+                """
+                INSERT INTO patient_consent_record
+                    (subject_id,user_id,research_use,follow_up_contact,recorded_at)
+                VALUES (?,?,TRUE,FALSE,?)
+                """,
+                care.getId(),
+                userId("patient"),
+                java.sql.Timestamp.from(Instant.now()));
+        Long consentId =
+                jdbc.queryForObject(
+                        "SELECT id FROM patient_consent_record WHERE subject_id=? ORDER BY id DESC LIMIT 1",
+                        Long.class,
+                        care.getId());
+        jdbc.update(
+                """
+                INSERT INTO validation_cohort_enrollment
+                    (id,project_code,subject_id,researcher_id,authorization_ref,granted_by,granted_at,
+                     review_status,consent_record_id)
+                VALUES (?,?,?,?,?,?,?,'APPROVED',?)
+                """,
+                java.util.UUID.randomUUID().toString(),
+                projectCode,
+                care.getId(),
+                researcherId,
+                "ETHICS-GRANT",
+                userId("admin"),
+                java.sql.Timestamp.from(Instant.now()),
+                consentId);
+
+        assertThat(subjectCodesIn(bodyOf(mockMvc.perform(get("/api/subjects").session(researcher))
+                        .andExpect(status().isOk()).andReturn())))
+                .as("the exact approved CARE archive must become visible")
+                .contains("CARE-GRANT-OPEN");
+        jdbc.update(
+                """
+                INSERT INTO visit (subject_id,visit_code,visit_date,mmse)
+                VALUES (?,?,CURRENT_DATE,24)
+                """,
+                care.getId(),
+                "RAW-PRIVACY-CHECK");
+        JsonNode careDetail =
+                bodyOf(
+                        mockMvc.perform(get("/api/subjects/" + care.getId()).session(researcher))
+                                .andExpect(status().isOk())
+                                .andReturn());
+        assertThat(careDetail.path("data").path("visits").size()).isZero();
+        assertThat(careDetail.path("data").path("features").size()).isZero();
+
+        jdbc.update(
+                """
+                INSERT INTO research_table_snapshot
+                    (subject_id,authorized_user_id,request_json,wire_sha256,request_sha256,
+                     model_json,data_scope,input_sha256,context_sha256)
+                VALUES (?,?,?,?,?,?,'CONSTRUCTED_VALIDATION',?,?)
+                """,
+                care.getId(),
+                userId("admin"),
+                "{\"modelKey\":\"grant-test\"}",
+                "a".repeat(64),
+                "b".repeat(64),
+                "{}",
+                "c".repeat(64),
+                "d".repeat(64));
+        JsonNode snapshots =
+                bodyOf(
+                        mockMvc.perform(
+                                        get("/api/research/table-assessment-tasks/snapshots")
+                                                .param("subjectId", care.getId().toString())
+                                                .session(researcher))
+                                .andExpect(status().isOk())
+                                .andReturn());
+        assertThat(snapshots.get("data")).as("the approved CARE snapshot must be readable").hasSize(1);
+
+        jdbc.update(
+                """
+                INSERT INTO patient_consent_record
+                    (subject_id,user_id,research_use,follow_up_contact,recorded_at)
+                VALUES (?,?,FALSE,FALSE,?)
+                """,
+                care.getId(),
+                userId("patient"),
+                java.sql.Timestamp.from(Instant.now().plusSeconds(1)));
+        assertThat(subjectCodesIn(bodyOf(mockMvc.perform(get("/api/subjects").session(researcher))
+                        .andExpect(status().isOk()).andReturn())))
+                .as("a later consent withdrawal must revoke the grant immediately")
+                .doesNotContain("CARE-GRANT-OPEN");
+        mockMvc.perform(get("/api/subjects/" + care.getId()).session(researcher))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(
+                        get("/api/research/table-assessment-tasks/snapshots")
+                                .param("subjectId", care.getId().toString())
+                                .session(researcher))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     @WithAnonymousUser
     void anonymousIsRefusedForList() throws Exception {
         JsonNode body =

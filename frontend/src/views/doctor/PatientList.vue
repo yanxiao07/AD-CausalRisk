@@ -21,7 +21,7 @@
         <el-input
           v-model="keyword"
           class="search"
-          placeholder="按档案编号搜索（服务端）"
+          placeholder="按档案编号或别名搜索（服务端）"
           clearable
           :prefix-icon="Search"
           @keyup.enter="search"
@@ -85,7 +85,19 @@
             @row-click="openDrawer"
             @keydown.enter="onRowKeydown"
           >
-            <el-table-column prop="subjectCode" label="档案编号" min-width="160" show-overflow-tooltip />
+            <el-table-column label="档案编号" min-width="210" show-overflow-tooltip>
+              <template #default="{ row }">
+                <span class="code-cell">{{ row.subjectCode }}</span>
+                <el-button
+                  text
+                  :icon="CopyDocument"
+                  class="copy-code"
+                  :aria-label="`复制档案编号 ${row.subjectCode}`"
+                  title="复制档案编号"
+                  @click.stop="copySubjectCode(row.subjectCode)"
+                />
+              </template>
+            </el-table-column>
             <el-table-column prop="alias" label="别名" min-width="140" show-overflow-tooltip />
             <el-table-column v-if="doctorView && showLegacy" label="资料来源" width="120">
               <template #default="{ row }">{{ subjectResearchScope(row) === CONSTRUCTED_VALIDATION ? '本机测试' : '研究资料' }}</template>
@@ -147,6 +159,14 @@
         <div class="drawer__head">
           <StatusTag :type="selected.status" />
           <span class="drawer__code">{{ selected.subjectCode }}</span>
+          <el-button
+            text
+            :icon="CopyDocument"
+            class="copy-code"
+            aria-label="复制档案编号"
+            title="复制档案编号"
+            @click.stop="copySubjectCode(selected.subjectCode)"
+          />
         </div>
 
         <el-tabs v-model="drawerTab" class="drawer-tabs">
@@ -813,6 +833,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   ChatDotRound,
+  CopyDocument,
   DataAnalysis,
   Document,
   DocumentAdd,
@@ -887,6 +908,31 @@ const statusFilter = ref('')
 
 const drawerOpen = ref(false)
 const selected = ref(null)
+
+async function copySubjectCode(code) {
+  if (!code) return
+  try {
+    await navigator.clipboard.writeText(code)
+    ElMessage.success(`档案编号已复制：${code}`)
+  } catch {
+    // Clipboard API can be blocked on non-HTTPS hosts; keep a local fallback so the
+    // doctor can still hand the exact code to the researcher.
+    const textarea = document.createElement('textarea')
+    textarea.value = code
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.appendChild(textarea)
+    textarea.select()
+    try {
+      document.execCommand('copy')
+      ElMessage.success(`档案编号已复制：${code}`)
+    } catch {
+      ElMessage.warning(`复制失败，请手动记录档案编号：${code}`)
+    } finally {
+      textarea.remove()
+    }
+  }
+}
 const isCareArchive = computed(() => selected.value?.dataVersion?.startsWith('care-'))
 const reportScope = computed(() => subjectResearchScope(selected.value))
 const visits = ref([])
@@ -1816,6 +1862,21 @@ onBeforeUnmount(() => {
   font-family: var(--font-display);
   font-size: 14px;
   color: var(--muted);
+}
+
+.code-cell {
+  margin-right: 2px;
+  font-family: var(--font-display);
+}
+
+.copy-code {
+  min-width: 28px;
+  padding: 2px 4px;
+  color: var(--muted);
+}
+
+.copy-code:hover {
+  color: var(--primary);
 }
 
 .drawer__desc :deep(.el-descriptions__label) {

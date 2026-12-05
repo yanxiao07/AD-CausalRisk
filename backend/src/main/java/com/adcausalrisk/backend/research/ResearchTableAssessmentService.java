@@ -1025,17 +1025,30 @@ class ResearchTableAssessmentService {
 
     List<SnapshotOption> snapshots(long subjectId, AppUserPrincipal principal) {
         requireResearchRole(principal);
-        if (!access.canReadRawScores(principal, subjectId)) {
+        if (!access.canView(principal, subjectId)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
         return jdbc.query("""
                 SELECT s.id,s.request_json,s.model_json,s.host_sync_status,s.data_scope,t.id AS task_id
                 FROM research_table_snapshot s LEFT JOIN research_table_task t ON t.snapshot_id=s.id
-                WHERE s.subject_id=? AND (s.authorized_user_id=? OR (
-                  ? AND s.doctor_handoff=TRUE AND t.id IS NULL AND EXISTS (
+                WHERE s.subject_id=? AND (
+                  s.authorized_user_id=?
+                  OR (? AND s.doctor_handoff=TRUE AND t.id IS NULL AND EXISTS (
                     SELECT 1 FROM subject_permission p WHERE p.subject_id=s.subject_id
-                    AND p.user_id=? AND p.permission_type IN ('VIEW','MANAGE'))))
-                  AND (s.data_scope='CONSTRUCTED_VALIDATION' OR (? AND s.data_scope='CONTROLLED_RESEARCH'))
+                    AND p.user_id=? AND p.permission_type IN ('VIEW','MANAGE')))
+                  OR (? AND EXISTS (
+                    SELECT 1 FROM validation_cohort_enrollment vge
+                    JOIN research_project vp ON vp.project_code=vge.project_code
+                    JOIN patient_consent_record vc ON vc.subject_id=vge.subject_id AND vc.research_use=TRUE
+                      AND vc.id=(SELECT latest.id FROM patient_consent_record latest
+                                WHERE latest.subject_id=vge.subject_id
+                                ORDER BY latest.recorded_at DESC, latest.id DESC LIMIT 1)
+                    WHERE vge.subject_id=s.subject_id AND vge.researcher_id=?
+                      AND vge.review_status='APPROVED' AND vp.status='ACTIVE'
+                      AND vp.approval_expires_at IS NOT NULL
+                      AND vp.approval_expires_at >= CURRENT_DATE))
+                )
+                AND (s.data_scope='CONSTRUCTED_VALIDATION' OR (? AND s.data_scope='CONTROLLED_RESEARCH'))
                 ORDER BY s.id
                 """, (row, index) -> {
                     try {
@@ -1059,6 +1072,7 @@ class ResearchTableAssessmentService {
                         throw new BusinessException(ErrorCode.RESEARCH_UNAVAILABLE, "冻结研究快照配置无效");
                     }
                 }, subjectId, principal.userId(), principal.roleCodes().contains("RESEARCHER"), principal.userId(),
+                principal.roleCodes().contains("RESEARCHER"), principal.userId(),
                 controlledAdmissionEnabled).stream().filter(java.util.Objects::nonNull).toList();
     }
 

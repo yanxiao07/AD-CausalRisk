@@ -27,6 +27,35 @@ public interface SubjectPermissionRepository extends JpaRepository<SubjectPermis
     String findSubjectVersion(@Param("subjectId") Long subjectId);
 
     /**
+     * Counts active research grants for one subject/researcher pair.
+     *
+     * <p>Validation enrollment is the authorization boundary for a CARE archive: a researcher must
+     * not see every care record, but must see the specific record an administrator/doctor granted
+     * to an ACTIVE project whose ethics approval is still valid. The consent record is joined in so
+     * a withdrawal immediately removes the access as well.
+     */
+    @Query(
+            value =
+                    """
+                    SELECT COUNT(*)
+                    FROM validation_cohort_enrollment e
+                    JOIN research_project p ON p.project_code=e.project_code
+                    JOIN patient_consent_record c ON c.subject_id=e.subject_id AND c.research_use=TRUE
+                      AND c.id=(SELECT latest.id FROM patient_consent_record latest
+                                WHERE latest.subject_id=e.subject_id
+                                ORDER BY latest.recorded_at DESC, latest.id DESC LIMIT 1)
+                    WHERE e.subject_id=:subjectId
+                      AND e.researcher_id=:researcherId
+                      AND e.review_status='APPROVED'
+                      AND p.status='ACTIVE'
+                      AND p.approval_expires_at IS NOT NULL
+                      AND p.approval_expires_at >= CURRENT_DATE
+                    """,
+            nativeQuery = true)
+    long countApprovedResearchGrants(
+            @Param("subjectId") Long subjectId, @Param("researcherId") Long researcherId);
+
+    /**
      * Returns every subject the given user has any permission on, with duplicates collapsed. One
      * row in {@code subject_permission} (any permission_type) is enough for the subject to count as
      * visible.
