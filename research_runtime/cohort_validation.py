@@ -207,10 +207,15 @@ def _dca(labels, probabilities):
         0 < count < MIN_CELL
         for ad, non_ad in selected_outcome_counts
         for count in (ad, non_ad))
+    adjacent_outcome_difference = any(
+        0 < abs(left[0] - right[0]) < MIN_CELL
+        or 0 < abs(left[1] - right[1]) < MIN_CELL
+        for left, right in zip(selected_outcome_counts, selected_outcome_counts[1:]))
     jointly_suppressed = (n < MIN_CELL
                           or any(0 < count < MIN_CELL for count in selected_counts)
                           or adjacent_small_difference
-                          or outcome_cell_small)
+                          or outcome_cell_small
+                          or adjacent_outcome_difference)
     for threshold, count in zip(DCA_THRESHOLDS, selected_counts):
         selected = [p >= threshold for p in probabilities]
         odds = threshold / (1 - threshold)
@@ -247,7 +252,7 @@ def _dca(labels, probabilities):
         "model": points,
         "treatAll": treat_all,
         "selectNone": {"netBenefit": {"lower": 0.0, "upper": 0.0}},
-        "suppressionRule": "SUPPRESS_ANY_SELECTED_CELL_BELOW_FIVE_OR_ADJACENT_DIFFERENCE_BELOW_FIVE_OR_OUTCOME_CELL_BELOW_FIVE",
+        "suppressionRule": "SUPPRESS_ANY_SELECTED_CELL_BELOW_FIVE_OR_ADJACENT_DIFFERENCE_BELOW_FIVE_OR_OUTCOME_CELL_BELOW_FIVE_OR_ADJACENT_OUTCOME_DIFFERENCE_BELOW_FIVE",
         "jointlySuppressed": jointly_suppressed,
         "clinicalUtilityEstablished": False,
         "clinicalThresholdRecommendation": None,

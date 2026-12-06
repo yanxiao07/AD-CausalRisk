@@ -69,7 +69,7 @@ class CohortValidationTests(unittest.TestCase):
         dca = evaluate(rows)["metrics"]["extensions"]["decisionCurve"]
         self.assertTrue(dca["jointlySuppressed"])
         self.assertEqual(dca["suppressionRule"],
-                         "SUPPRESS_ANY_SELECTED_CELL_BELOW_FIVE_OR_ADJACENT_DIFFERENCE_BELOW_FIVE_OR_OUTCOME_CELL_BELOW_FIVE")
+                         "SUPPRESS_ANY_SELECTED_CELL_BELOW_FIVE_OR_ADJACENT_DIFFERENCE_BELOW_FIVE_OR_OUTCOME_CELL_BELOW_FIVE_OR_ADJACENT_OUTCOME_DIFFERENCE_BELOW_FIVE")
         self.assertTrue(all(point["suppressed"] for point in dca["model"]))
         self.assertTrue(all(point["netBenefit"] is None for point in dca["model"]))
 
@@ -87,6 +87,20 @@ class CohortValidationTests(unittest.TestCase):
                 + [{"outcome": "OTHER_DEMENTIA", "probability": 0.15}] * 1
                 + [{"outcome": "AD", "probability": 0.01}] * 1
                 + [{"outcome": "OTHER_DEMENTIA", "probability": 0.01}] * 5)
+        dca = evaluate(rows)["metrics"]["extensions"]["decisionCurve"]
+        self.assertTrue(dca["jointlySuppressed"])
+        self.assertTrue(all(point["suppressed"] for point in dca["model"]))
+        self.assertTrue(all(point["netBenefit"] is None for point in dca["model"]))
+
+    def test_dca_suppresses_an_adjacent_outcome_difference_below_five(self):
+        # At 0.15 the selected cell is 5 AD / 5 non-AD; at 0.10 it is 6 AD / 9
+        # non-AD. Both thresholds look safe alone, but their difference exposes
+        # 1 AD / 4 non-AD.
+        rows = ([{"outcome": "AD", "probability": 0.15}] * 5
+                + [{"outcome": "OTHER_DEMENTIA", "probability": 0.15}] * 5
+                + [{"outcome": "AD", "probability": 0.11}] * 1
+                + [{"outcome": "OTHER_DEMENTIA", "probability": 0.11}] * 4
+                + [{"outcome": "OTHER_DEMENTIA", "probability": 0.01}] * 10)
         dca = evaluate(rows)["metrics"]["extensions"]["decisionCurve"]
         self.assertTrue(dca["jointlySuppressed"])
         self.assertTrue(all(point["suppressed"] for point in dca["model"]))
