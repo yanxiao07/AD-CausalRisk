@@ -135,7 +135,7 @@ class ValidationWorkflowApiTest {
 
     @Test
     void doctorClosesCaseAfterReviewAndWritesAudit() throws Exception {
-        String enrollmentId = enrollment("DOCTOR_REVIEW");
+        String enrollmentId = enrollment("REPORTED");
         jdbc.update("""
                 INSERT INTO validation_cohort_report
                     (id,researcher_id,project_code,artifact_sha256,snapshot_sha256,enrollment_ids_json,
@@ -144,6 +144,13 @@ class ValidationWorkflowApiTest {
                 """, java.util.UUID.randomUUID().toString(), researcherId, PROJECT, "a".repeat(64),
                 "b".repeat(64), "[\"" + enrollmentId + "\"]", "{}");
         MockHttpSession doctor = login("doctor");
+
+        mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
+                        .session(doctor)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(comment("START_REVIEW", "开始复核")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("DOCTOR_REVIEW"));
 
         mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
                         .session(doctor)
@@ -222,6 +229,26 @@ class ValidationWorkflowApiTest {
         mockMvc.perform(get("/api/research/validation-cohort/{id}/workflow", enrollmentId)
                         .session(login("researcher")))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void withdrawnConsentHidesIdentityAndBlocksFurtherWorkflow() throws Exception {
+        String enrollmentId = enrollment("AUTHORIZED");
+        jdbc.update("UPDATE patient_consent_record SET research_use=FALSE WHERE subject_id=?", subjectId);
+
+        MvcResult view = mockMvc.perform(get("/api/research/validation-cohort/{id}/workflow", enrollmentId)
+                        .session(login("researcher")))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(json.readTree(view.getResponse().getContentAsString())
+                .path("data").path("subjectCode").isNull()).isTrue();
+
+        mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
+                        .session(login("researcher"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(comment("START", "继续分析")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
     }
 
     @Test

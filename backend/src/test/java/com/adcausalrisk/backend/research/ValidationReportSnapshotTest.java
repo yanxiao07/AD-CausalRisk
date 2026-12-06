@@ -107,7 +107,7 @@ class ValidationReportSnapshotTest {
                 new ValidationCohortService.Case("CASE-" + n, project, "COMPLETED",
                         LocalDate.of(2024, 1, 1), LocalDate.of(2026, 1, 1),
                         new BigDecimal("0.91"), "logistic / seven", rightScope.artifactSha256(), false,
-                        String.format("%064d", n), Map.of("mmse", new BigDecimal("27")),
+                        String.format("%064d", n + 100), Map.of("mmse", new BigDecimal("27")),
                         LocalDate.of(2026, 1, 2), "NO_EVENT", null)).toList();
         List<ValidationCohortService.Case> both = java.util.stream.Stream.concat(left.stream(), right.stream()).toList();
         when(cohort.projectCases(eq(actor), eq(project), anyInt())).thenAnswer(call -> both);

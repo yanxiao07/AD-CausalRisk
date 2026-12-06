@@ -23,7 +23,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -76,7 +78,8 @@ class ValidationReportService {
             this(outcome, probability, null, null, null);
         }
     }
-    record BoundCase(String caseCode, String inputSha256, String indexDate, String observedDate, Sample sample) {}
+    record BoundCase(String caseCode, String inputSha256, String clinicalInputSha256,
+                     String indexDate, String observedDate, Sample sample) {}
     record FrozenSnapshot(String method, Scope scope, boolean synthetic, List<BoundCase> cases) {}
     record Bounds(double lower, double upper) {
         boolean valid() { return probability(lower) && probability(upper) && lower <= upper; }
@@ -208,6 +211,7 @@ class ValidationReportService {
         var selected = cases.stream().filter(item -> scope.artifactSha256().equals(item.artifactSha256())
                 && item.adRisk() != null && item.inputSha256() != null && item.indexDate() != null).toList();
         var bound = selected.stream().map(item -> new BoundCase(item.caseCode(), item.inputSha256(),
+                clinicalInputSha256(item.inputs(), item.sex()),
                 item.indexDate().toString(), item.observedDate() == null ? null : item.observedDate().toString(),
                 new Sample(item.outcome24m(), item.adRisk().stripTrailingZeros(),
                         input(item, "age_years"), item.sex(), input(item, "mmse")))).toList();
@@ -239,7 +243,7 @@ class ValidationReportService {
             Sample sample = item.sample();
             value.append(item.caseCode()).append('|')
                     .append(item.indexDate()).append('|')
-                    .append(item.inputSha256()).append('|')
+                    .append(item.clinicalInputSha256()).append('|')
                     .append(item.observedDate() == null ? "" : item.observedDate()).append('|')
                     .append(sample == null || sample.outcome() == null ? "" : sample.outcome()).append('\n');
         });
@@ -338,6 +342,13 @@ class ValidationReportService {
         } catch (IOException invalid) {
             throw new IllegalStateException("Validation request serialization failed", invalid);
         }
+    }
+
+    private String clinicalInputSha256(Map<String, BigDecimal> inputs, String sex) {
+        TreeMap<String, Object> canonical = new TreeMap<>();
+        canonical.put("sex", sex == null ? "" : sex);
+        if (inputs != null) canonical.putAll(inputs);
+        return sha256(write(canonical));
     }
 
     private static String sha256(byte[] value) {

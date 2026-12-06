@@ -62,14 +62,26 @@ public class ValidationWorkflowService {
         String action = normalizedAction(request);
         Decision decision = decide(row.status(), action);
         requireActor(actor, row, decision.role());
+        if (!"REVOKE".equals(action)) {
+            ResearchProjectService.Eligibility eligibility =
+                    projects.eligibility(row.project(), row.subjectId(), row.researcherId());
+            if (!eligibility.eligible()) {
+                throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+                        "当前验证授权已失效，不能推进：" + eligibility.reason());
+            }
+        }
         if ("START".equals(action) && latestFrozenCohort(row.project(), row.subjectId()) == null) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
                     "请先构建并冻结包含该病例的研究队列，再开始验证分析");
         }
-        if (("REPORT".equals(action) || "CLOSE".equals(action))
+        if (("REPORT".equals(action) || "START_REVIEW".equals(action) || "CLOSE".equals(action))
                 && !hasReportForCase(row.project(), row.enrollmentId())) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
                     "该病例尚未进入验证报告，不能推进报告/复核状态");
+        }
+        if ("CLOSE".equals(action) && !hasDoctorReviewAfterReport(row.project(), row.enrollmentId())) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+                    "该报告尚未经医生复核，不能关闭验证");
         }
         String comment = trim(request.comment());
         Instant now = clock.instant();
@@ -121,7 +133,7 @@ public class ValidationWorkflowService {
         // The archive code is clinical identifying detail. A researcher only needs it once the
         // grant is actually authorized; until then the workflow must not leak it.
         boolean hideCode = actor.roleCodes().contains("RESEARCHER")
-                && !allowsResearcherCode(row.status());
+                && !researcherIdentityVisible(row);
         return new Workflow(row.enrollmentId(), row.project(),
                 hideCode ? null : row.subjectCode(), row.status(), history(enrollmentId));
     }
@@ -165,7 +177,7 @@ public class ValidationWorkflowService {
             } else {
                 next = null;
             }
-            boolean hideBeforeApproval = "RESEARCHER".equals(role) && !allowsResearcherCode(row.status());
+            boolean hideBeforeApproval = "RESEARCHER".equals(role) && !researcherIdentityVisible(row);
             result.add(new Todo(row.enrollmentId(), row.project(),
                     hideBeforeApproval ? null : row.subjectCode(),
                     hideBeforeApproval ? null : alias,
@@ -291,6 +303,11 @@ public class ValidationWorkflowService {
                 || "CLOSED".equals(status);
     }
 
+    private boolean researcherIdentityVisible(CaseRow row) {
+        return allowsResearcherCode(row.status())
+                && projects.eligibility(row.project(), row.subjectId(), row.researcherId()).eligible();
+    }
+
     private boolean hasReportForCase(String project, String enrollmentId) {
         // A report from an earlier analysis cycle must not satisfy a later START. Require the
         // report to have been written after the most recent START for this enrollment.
@@ -301,6 +318,17 @@ public class ValidationWorkflowService {
                       (SELECT MAX(e.created_at) FROM validation_workflow_event e
                        WHERE e.enrollment_id=? AND e.action='START'), r.created_at)
                 """, Integer.class, project, "%\"" + enrollmentId + "\"%", enrollmentId);
+        return count != null && count > 0;
+    }
+
+    private boolean hasDoctorReviewAfterReport(String project, String enrollmentId) {
+        Integer count = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM validation_workflow_event e
+                WHERE e.enrollment_id=? AND e.action='START_REVIEW'
+                  AND e.created_at >= COALESCE(
+                      (SELECT MIN(r.created_at) FROM validation_cohort_report r
+                       WHERE r.project_code=? AND r.enrollment_ids_json LIKE ?), e.created_at)
+                """, Integer.class, enrollmentId, project, "%\"" + enrollmentId + "\"%");
         return count != null && count > 0;
     }
 
