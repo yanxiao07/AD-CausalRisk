@@ -19,6 +19,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** Manages the validation-case workflow and its role hand-offs. */
 @Service
@@ -59,6 +60,8 @@ public class ValidationWorkflowService {
 
     private record Decision(String nextStatus, String role, String nextRole) {}
 
+    private record ReportEvidence(String id) {}
+
     @Transactional
     public Workflow transition(AppUserPrincipal actor, String enrollmentId, Transition request) {
         CaseRow row = lock(enrollmentId);
@@ -82,11 +85,15 @@ public class ValidationWorkflowService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
                     "该病例已不在当前冻结队列中，不能推进报告/复核状态");
         }
-        if (reportAction && !hasReportForCase(row.project(), row.enrollmentId())) {
+        ReportEvidence report = reportAction
+                ? latestReportForCase(row.project(), row.enrollmentId())
+                : null;
+        if (reportAction && report == null) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
                     "该病例尚无有效验证报告，不能推进报告/复核状态");
         }
-        if ("CLOSE".equals(action) && !hasDoctorReviewAfterReport(row.project(), row.enrollmentId())) {
+        if ("CLOSE".equals(action)
+                && !hasDoctorReviewAfterReport(row.project(), row.enrollmentId(), report.id())) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
                     "该报告尚未经医生复核，不能关闭验证");
         }
@@ -122,10 +129,10 @@ public class ValidationWorkflowService {
         }
         jdbc.update("""
                 INSERT INTO validation_workflow_event
-                    (enrollment_id,from_status,to_status,action,actor_id,comment,next_role,created_at)
-                VALUES (?,?,?,?,?,?,?,?)
+                    (enrollment_id,from_status,to_status,action,actor_id,comment,next_role,report_id,created_at)
+                VALUES (?,?,?,?,?,?,?,?,?)
                 """, row.enrollmentId(), row.status(), decision.nextStatus(), action,
-                actor.userId(), comment, decision.nextRole(),
+                actor.userId(), comment, decision.nextRole(), report == null ? null : report.id(),
                 Timestamp.from(now));
         audit.recordQuietly(actor.userId(), "VALIDATION_WORKFLOW_" + action,
                 "enrollmentId=" + row.enrollmentId() + " " + row.status() + "->" + decision.nextStatus()
@@ -315,42 +322,50 @@ public class ValidationWorkflowService {
                 && projects.eligibility(row.project(), row.subjectId(), row.researcherId()).eligible();
     }
 
-    private boolean hasReportForCase(String project, String enrollmentId) {
+    private ReportEvidence latestReportForCase(String project, String enrollmentId) {
         // A report from an earlier analysis cycle must not satisfy a later START. Require the
         // report to have been written after the most recent START for this enrollment.
-        List<String> reports = jdbc.queryForList("""
-                SELECT r.report_json FROM validation_cohort_report r
+        List<Map<String, Object>> reports = jdbc.queryForList("""
+                SELECT r.id,r.report_json FROM validation_cohort_report r
                 WHERE r.project_code=? AND r.enrollment_ids_json LIKE ?
                   AND r.created_at >= COALESCE(
                       (SELECT MAX(e.created_at) FROM validation_workflow_event e
                        WHERE e.enrollment_id=? AND e.action='START'), r.created_at)
-                """, String.class, project, "%\"" + enrollmentId + "\"%", enrollmentId);
-        for (String raw : reports) {
+                ORDER BY r.created_at DESC,r.id DESC
+                """, project, "%\"" + enrollmentId + "\"%", enrollmentId);
+        for (Map<String, Object> row : reports) {
+            String raw = (String) row.get("report_json");
             if (raw == null || raw.isBlank()) continue;
             try {
                 JsonNode report = JSON.readTree(raw);
+                JsonNode metrics = report.path("metrics");
                 if (!"COMPLETED".equals(report.path("status").asText())
                         || report.path("includedCases").asInt(0) <= 0
-                        || !report.path("metrics").isObject()
+                        || !metrics.isObject() || metrics.isEmpty()
+                        || !metrics.path("knownCases").isNumber()
+                        || !metrics.path("unknownCases").isNumber()
+                        || !metrics.path("brierBounds").isObject()
+                        || !metrics.path("meanPrediction").isNumber()
                         || !report.path("snapshotSha256").asText("").matches("[0-9a-f]{64}")) {
                     continue;
                 }
-                return true;
+                return new ReportEvidence((String) row.get("id"));
             } catch (Exception ignored) {
                 // A malformed report is not evidence for a workflow transition.
             }
         }
-        return false;
+        return null;
     }
 
-    private boolean hasDoctorReviewAfterReport(String project, String enrollmentId) {
+    private boolean hasDoctorReviewAfterReport(String project, String enrollmentId, String reportId) {
         Integer count = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM validation_workflow_event e
-                WHERE e.enrollment_id=? AND e.action='START_REVIEW'
+                WHERE e.enrollment_id=? AND e.action='START_REVIEW' AND e.report_id=?
                   AND e.created_at >= COALESCE(
                       (SELECT MAX(r.created_at) FROM validation_cohort_report r
-                       WHERE r.project_code=? AND r.enrollment_ids_json LIKE ?), e.created_at)
-                """, Integer.class, enrollmentId, project, "%\"" + enrollmentId + "\"%");
+                       WHERE r.id=? AND r.project_code=? AND r.enrollment_ids_json LIKE ?), e.created_at)
+                """, Integer.class, enrollmentId, reportId, reportId, project,
+                "%\"" + enrollmentId + "\"%");
         return count != null && count > 0;
     }
 

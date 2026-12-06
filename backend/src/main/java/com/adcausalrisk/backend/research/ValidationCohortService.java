@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.security.MessageDigest;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -158,7 +159,7 @@ class ValidationCohortService {
                 LocalDate horizonDate, BigDecimal adRisk, String model, String artifactSha256,
                 Boolean clinicalUse, String inputSha256, Map<String, BigDecimal> inputs,
                 LocalDate observedDate, String outcome24m, String sex, String dataVersion,
-                String requestJson) {}
+                String clinicalInputSha256) {}
     record ScopeOption(String project, String artifactSha256, String model) {}
     private record Target(String project, long subjectId, long researcherId) {}
 
@@ -405,11 +406,44 @@ class ValidationCohortService {
         BigDecimal risk = row.getBigDecimal("risk");
         if (risk != null && (risk.signum() < 0 || risk.compareTo(BigDecimal.ONE) > 0)) risk = null;
         Boolean clinicalUse = row.getObject("clinical_use") == null ? null : row.getBoolean("clinical_use");
+        String sex = row.getString("sex");
+        String dataVersion = row.getString("data_version");
         return new Case(row.getString("id"), row.getString("project_code"), status == null ? "PENDING" : status,
                 index, horizon, risk, modelLabel(model), model.path("artifactSha256").asText(null),
                 clinicalUse, row.getString("input_sha256"), inputs,
                 observedDate, outcome24m(index, horizon, row.getString("outcome"), observedDate),
-                row.getString("sex"), row.getString("data_version"), row.getString("request_json"));
+                sex, dataVersion, clinicalInputSha256(inputs, sex, dataVersion, request));
+    }
+
+    private String clinicalInputSha256(Map<String, BigDecimal> inputs, String sex,
+                                       String dataVersion, JsonNode request) {
+        TreeMap<String, Object> canonical = new TreeMap<>();
+        canonical.put("sex", sex == null ? "" : sex);
+        canonical.put("dataVersion", dataVersion == null ? "" : dataVersion);
+        if (inputs != null) canonical.put("inputs", new TreeMap<>(inputs));
+        canonical.put("provenance", provenance(request));
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(json.writeValueAsBytes(canonical)));
+        } catch (Exception unavailable) {
+            throw new IllegalStateException("Validation input projection failed", unavailable);
+        }
+    }
+
+    private static Map<String, String> provenance(JsonNode request) {
+        TreeMap<String, String> provenance = new TreeMap<>();
+        JsonNode features = request.path("features");
+        if (!features.isObject()) return provenance;
+        features.fields().forEachRemaining(entry -> {
+            JsonNode feature = entry.getValue();
+            provenance.put(entry.getKey(), String.join("|",
+                    feature.path("sourceRef").asText(""),
+                    feature.path("unit").asText(""),
+                    feature.path("measuredDate").asText(""),
+                    feature.path("availableDate").asText(""),
+                    feature.path("dateBasis").asText("")));
+        });
+        return provenance;
     }
 
     private static String modelLabel(JsonNode model) {

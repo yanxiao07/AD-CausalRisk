@@ -92,6 +92,16 @@ class CohortValidationTests(unittest.TestCase):
         self.assertTrue(all(point["suppressed"] for point in dca["model"]))
         self.assertTrue(all(point["netBenefit"] is None for point in dca["model"]))
 
+    def test_dca_suppresses_an_unknown_outcome_cell_even_when_selected_total_is_large(self):
+        rows = ([{"outcome": "AD", "probability": 0.15}] * 6
+                + [{"outcome": "OTHER_DEMENTIA", "probability": 0.15}] * 5
+                + [{"outcome": "UNKNOWN", "probability": 0.15}] * 1
+                + [{"outcome": "UNKNOWN", "probability": 0.01}] * 5)
+        dca = evaluate(rows)["metrics"]["extensions"]["decisionCurve"]
+        self.assertTrue(dca["jointlySuppressed"])
+        self.assertTrue(all(point["suppressed"] for point in dca["model"]))
+        self.assertTrue(all(point["netBenefit"] is None for point in dca["model"]))
+
     def test_dca_suppresses_an_adjacent_outcome_difference_below_five(self):
         # At 0.15 the selected cell is 5 AD / 5 non-AD; at 0.10 it is 6 AD / 9
         # non-AD. Both thresholds look safe alone, but their difference exposes

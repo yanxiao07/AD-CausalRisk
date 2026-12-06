@@ -148,7 +148,9 @@ class ValidationWorkflowApiTest {
                 VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
                 """, java.util.UUID.randomUUID().toString(), researcherId, PROJECT, "a".repeat(64),
                 "b".repeat(64), "[\"" + enrollmentId + "\"]",
-                "{\"status\":\"COMPLETED\",\"includedCases\":1,\"metrics\":{},"
+                "{\"status\":\"COMPLETED\",\"includedCases\":1,"
+                        + "\"metrics\":{\"knownCases\":1,\"unknownCases\":0,"
+                        + "\"meanPrediction\":0.5,\"brierBounds\":{\"lower\":0,\"upper\":1}},"
                         + "\"snapshotSha256\":\"" + "b".repeat(64) + "\"}");
         MockHttpSession doctor = login("doctor");
 

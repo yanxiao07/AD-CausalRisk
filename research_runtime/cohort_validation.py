@@ -202,14 +202,14 @@ def _dca(labels, probabilities):
         selected_outcome_counts.append((
             sum(d and y == 1 for d, y in zip(selected, labels)),
             sum(d and y == 0 for d, y in zip(selected, labels)),
+            sum(d and y is None for d, y in zip(selected, labels)),
         ))
     outcome_cell_small = any(
         0 < count < MIN_CELL
-        for ad, non_ad in selected_outcome_counts
-        for count in (ad, non_ad))
+        for counts in selected_outcome_counts
+        for count in counts)
     adjacent_outcome_difference = any(
-        0 < abs(left[0] - right[0]) < MIN_CELL
-        or 0 < abs(left[1] - right[1]) < MIN_CELL
+        any(0 < abs(left[index] - right[index]) < MIN_CELL for index in range(3))
         for left, right in zip(selected_outcome_counts, selected_outcome_counts[1:]))
     jointly_suppressed = (n < MIN_CELL
                           or any(0 < count < MIN_CELL for count in selected_counts)
