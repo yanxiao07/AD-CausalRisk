@@ -422,10 +422,17 @@ function formatTime(value) {
   return Number.isNaN(date.getTime()) ? '—' : timeFormatter.format(date)
 }
 
+const businessDateFormatter = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit'
+})
+
 function isOverdue(row) {
   if (row?.status !== 'PLANNED' || !row?.scheduledAt) return false
   const date = new Date(row.scheduledAt)
-  return !Number.isNaN(date.getTime()) && date.getTime() < Date.now()
+  if (Number.isNaN(date.getTime())) return false
+  return route.query.managedOnly === 'true'
+    ? businessDateFormatter.format(date) < businessDateFormatter.format(new Date())
+    : date.getTime() < Date.now()
 }
 
 /** 已加载数据所属的档案（不是下拉框当前选择），导出文案用它。 */
@@ -523,6 +530,7 @@ async function loadAll(target = 1) {
   allError.value = ''
   try {
     const data = await listFollowUpsPaged({
+      managedOnly: route.query.managedOnly === 'true',
       page: target,
       pageSize: todoPageSize.value,
       status: 'PLANNED',

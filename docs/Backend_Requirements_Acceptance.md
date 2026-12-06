@@ -2,7 +2,7 @@
 
 本次是四环节研究主线的有界工程支撑：复用研究Python服务及现有Java工程，补齐业务权限、来源/质量、任务/结果持久化及管理接口；验收终点为独立的后端提交、可构建源码和对应检查。研究工程验收不替代研究模型或临床验收。
 
-基线为[业务设计](Design_Guide.md)及[集成约定](Integration_Contract.md)。[课程需求 V3.2](Course_SRS_V3_2.md)保留历史背景。[Java OpenAPI](../contracts/java-business.target.openapi.json) 共183个操作，迁移至V51。表格研究任务是新评估入口，旧规则接口服务历史任务回读。
+基线为[业务设计](Design_Guide.md)及[集成约定](Integration_Contract.md)。[课程需求 V3.2](Course_SRS_V3_2.md)保留历史背景。[Java OpenAPI](../contracts/java-business.target.openapi.json) 共183个操作，迁移至 V53。表格研究任务是新评估入口，旧规则接口服务历史任务回读。
 
 ## 管理员职责
 

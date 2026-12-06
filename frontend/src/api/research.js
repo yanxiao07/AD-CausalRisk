@@ -164,9 +164,9 @@ export function retryResearchTableTask(taskId) {
  * GET /api/research/table-assessment-tasks/reviews?status&page&pageSize
  * 医生研究模型复核队列；仅 COMPLETED 任务，按档案权限过滤。
  */
-export function listResearchReviews({ status = 'PENDING', page = 1, pageSize = 20, dataScope } = {}) {
+export function listResearchReviews({ status = 'PENDING', page = 1, pageSize = 20, dataScope, managedOnly = false } = {}) {
   return request.get('/research/table-assessment-tasks/reviews', {
-    params: { status, page, pageSize, dataScope },
+    params: { status, page, pageSize, dataScope, managedOnly: managedOnly || undefined },
     silent: true
   })
 }

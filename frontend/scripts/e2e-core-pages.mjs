@@ -204,7 +204,8 @@ async function handleApi(state, req) {
   }
   if (pathname === '/api/research/validation-cohort/workflow/todos') {
     const roles = state.session?.roles || []
-    const status = roles.includes('ADMIN') ? 'PENDING_ADMIN' : 'AUTHORIZED'
+    const status = roles.includes('ADMIN') ? 'PENDING_ADMIN'
+      : roles.includes('DOCTOR') ? state.workflows['enr-e2e-1'].status : 'AUTHORIZED'
     return envelope([
       {
         enrollmentId: 'enr-e2e-1',
@@ -212,7 +213,7 @@ async function handleApi(state, req) {
         alias: '慢病随访演示档案',
         project: '真实世界验证项目',
         status,
-        nextAction: status === 'PENDING_ADMIN' ? 'AUTHORIZE' : 'START'
+        nextAction: status === 'PENDING_ADMIN' ? 'AUTHORIZE' : roles.includes('DOCTOR') ? 'START_REVIEW' : 'START'
       }
     ])
   }
@@ -230,7 +231,11 @@ async function handleApi(state, req) {
         REVOKE: 'REVOKED'
       }
       const workflow = state.workflows['enr-e2e-1']
+      if (action === 'START_REVIEW' && body.reportId === workflow.reviewReport?.id) {
+        workflow.reviewReport.started = true
+      }
       workflow.status = map[action] || workflow.status
+      if (action === 'CLOSE') workflow.reviewReport = null
       workflow.history = [
         ...workflow.history,
         {
@@ -490,6 +495,30 @@ const cases = [
     const post = state.requests.find(r => r.path === '/api/research/validation-cohort/enr-e2e-1/workflow' && r.method === 'POST')
     assert.ok(post, 'researcher workflow POST was not sent')
     assert.equal(post.body.action, 'START')
+  }],
+
+  ['X1-doctor-reviews-replacement-report', async (page, state) => {
+    const workflow = state.workflows['enr-e2e-1']
+    workflow.status = 'DOCTOR_REVIEW'
+    workflow.reviewReport = {
+      id: 'replacement-report', cohortVersionId: 'frozen-cohort-v2',
+      createdAt: '2026-01-13T10:00:00+08:00', includedCases: 10,
+      meanPrediction: 0.4, brierLower: 0.1, brierUpper: 0.2, started: false
+    }
+    await login(page, 'doctor')
+    await page.goto(`${BASE}/reviews?tab=research`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('.todo-row')
+    await page.click('.todo-row')
+    await page.waitForSelector('.workflow-report')
+    assert.match(await page.$eval('.workflow-report', el => el.textContent), /replacement-report/)
+    await clickButtonByText(page, '.workflow-buttons .el-button', '复核当前报告')
+    await page.waitForFunction(() => document.querySelector('.workflow-buttons')?.innerText.includes('确认该报告并结案'))
+    await clickButtonByText(page, '.workflow-buttons .el-button', '确认该报告并结案')
+    await page.waitForFunction(() => document.querySelector('.workflow-head')?.innerText.includes('已关闭'))
+    const posts = state.requests.filter(r => r.path === '/api/research/validation-cohort/enr-e2e-1/workflow' && r.method === 'POST')
+    assert.deepEqual(posts.map(r => [r.body.action, r.body.reportId]), [
+      ['START_REVIEW', 'replacement-report'], ['CLOSE', 'replacement-report']
+    ])
   }],
 
   ['patient-consent-toggle', async (page, state) => {

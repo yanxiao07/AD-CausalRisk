@@ -7,7 +7,9 @@ this module fits a model, estimates censoring, selects a threshold, or emits
 participant identifiers.
 """
 
+from bisect import bisect_right
 from collections import Counter
+from itertools import groupby
 import json
 import math
 import random
@@ -77,12 +79,19 @@ def _read_rows(rows):
 
 
 def _auc(labels, probabilities):
-    positive = [p for y, p in zip(labels, probabilities) if y == 1]
-    negative = [p for y, p in zip(labels, probabilities) if y == 0]
-    if not positive or not negative:
+    ordered = sorted((p, y) for y, p in zip(labels, probabilities) if y is not None)
+    total_ad = sum(y for _, y in ordered)
+    total_non_ad = len(ordered) - total_ad
+    if not total_ad or not total_non_ad:
         return None
-    return sum((a > b) + 0.5 * (a == b) for a in positive for b in negative) / (
-        len(positive) * len(negative))
+    twice_concordant = non_ad_below = 0
+    for _, group in groupby(ordered, key=lambda item: item[0]):
+        cell = list(group)
+        ad = sum(y for _, y in cell)
+        non_ad = len(cell) - ad
+        twice_concordant += ad * (2 * non_ad_below + non_ad)
+        non_ad_below += non_ad
+    return twice_concordant / (2 * total_ad * total_non_ad)
 
 
 def _known_metrics(labels, probabilities):
@@ -189,33 +198,12 @@ def _subgroups(labels, probabilities, covariates):
 def _dca(labels, probabilities):
     points, treat_all = [], []
     n = len(labels)
+    # Each interval determines the full vector of threshold decisions. Include the
+    # interval below the lowest threshold because the treat-all curve is also released.
+    atoms = Counter((y, bisect_right(DCA_THRESHOLDS, p))
+                    for y, p in zip(labels, probabilities))
+    jointly_suppressed = n < MIN_CELL or any(count < MIN_CELL for count in atoms.values())
     selected_counts = [sum(p >= threshold for p in probabilities) for threshold in DCA_THRESHOLDS]
-    # Suppress the whole curve if any threshold would expose a 1-4 person cell, or if two
-    # adjacent thresholds differ by only 1-4 people. The latter is a difference attack even when
-    # both published selected counts are >=5.
-    adjacent_small_difference = any(
-        0 < abs(left - right) < MIN_CELL
-        for left, right in zip(selected_counts, selected_counts[1:]))
-    selected_outcome_counts = []
-    for threshold in DCA_THRESHOLDS:
-        selected = [p >= threshold for p in probabilities]
-        selected_outcome_counts.append((
-            sum(d and y == 1 for d, y in zip(selected, labels)),
-            sum(d and y == 0 for d, y in zip(selected, labels)),
-            sum(d and y is None for d, y in zip(selected, labels)),
-        ))
-    outcome_cell_small = any(
-        0 < count < MIN_CELL
-        for counts in selected_outcome_counts
-        for count in counts)
-    adjacent_outcome_difference = any(
-        any(0 < abs(left[index] - right[index]) < MIN_CELL for index in range(3))
-        for left, right in zip(selected_outcome_counts, selected_outcome_counts[1:]))
-    jointly_suppressed = (n < MIN_CELL
-                          or any(0 < count < MIN_CELL for count in selected_counts)
-                          or adjacent_small_difference
-                          or outcome_cell_small
-                          or adjacent_outcome_difference)
     for threshold, count in zip(DCA_THRESHOLDS, selected_counts):
         selected = [p >= threshold for p in probabilities]
         odds = threshold / (1 - threshold)
@@ -252,7 +240,7 @@ def _dca(labels, probabilities):
         "model": points,
         "treatAll": treat_all,
         "selectNone": {"netBenefit": {"lower": 0.0, "upper": 0.0}},
-        "suppressionRule": "SUPPRESS_ANY_SELECTED_CELL_BELOW_FIVE_OR_ADJACENT_DIFFERENCE_BELOW_FIVE_OR_OUTCOME_CELL_BELOW_FIVE_OR_ADJACENT_OUTCOME_DIFFERENCE_BELOW_FIVE",
+        "suppressionRule": "SUPPRESS_SMALL_JOINT_OUTCOME_THRESHOLD_CELL",
         "jointlySuppressed": jointly_suppressed,
         "clinicalUtilityEstablished": False,
         "clinicalThresholdRecommendation": None,

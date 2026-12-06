@@ -65,6 +65,12 @@ Java 业务接口见 [OpenAPI](../contracts/java-business.target.openapi.json)�
 
 1. 研究员调用 `GET /api/research/validation-cohort/scopes` 读取本人全部项目和模型选项。病例明细单独分页。
 2. 将选项的项目编号和模型产物 SHA-256 传给 `POST /api/research/validation-cohort/report`。同一快照可回读原报告。刷新使用相同的两个查询参数向同一路径发送 GET；读取匹配当前授权病例、冻结输入、概率、结局和观察日期的快照 查无匹配报告时返回空数据。恢复授权后可复用原报告 创建时间和历史内容不变；病例或结局更正后需要运行新的当前快照 不能把较晚创建的旧子集报告当成当前结果。读取和保存均复核最新授权。
+
+项目已有当前冻结队列时，报告只纳入该版本中仍获授权且具有指定模型预测的入组记录，并保存队列版本。工作流按当前冻结队列和该病例的研究员查找报告。医生在流转面板看到报告摘要后，带该报告 ID 进入复核和确认结案。报告更新时需要重新进入复核。V53 升级保留旧报告和事件，已有在审病例可生成当前队列的绑定报告后重新复核。
+
+医生工作台跳转至复核及逾期随访明细时使用 `managedOnly=true` 聚焦当前负责档案。逾期按 Asia/Shanghai 日界计算，今日安排保留在当日队列。
+
+决策曲线按 24 月结局状态和全部阈值区间划分联合小组。任何非空小组不足五例时隐藏模型与全纳入净获益和选中人数。最低阈值以下的区间与未知结局均参与检查。
 3. `COMPLETED` 表示演练指标已计算 `SUPPRESSED` 表示小组抑制 `BLOCKED` 表示等待独立验证协议。抑制和阻断时指标为空。数字出自本机 Python 子进程 Java 验证回执并持久化。该通道使用已保存的概率 模型拟合和发布另有流程。
 
 [请求示例](../contracts/examples/validation-report.request.example.json) · [响应示例](../contracts/examples/validation-report.response.example.json)

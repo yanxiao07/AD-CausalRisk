@@ -58,7 +58,7 @@ public class CareGapService {
 
         Map<String, Boolean> features = new LinkedHashMap<>();
         jdbc.query(
-                "SELECT feature_name,COUNT(feature_value) total FROM subject_feature WHERE subject_id=? "
+                "SELECT feature_name,COUNT(feature_value) total FROM subject_feature WHERE subject_id=? AND is_current=TRUE "
                         + "GROUP BY feature_name",
                 rs -> {
                     features.put(rs.getString("feature_name"), rs.getLong("total") > 0);
@@ -72,21 +72,21 @@ public class CareGapService {
                     "病历中没有 APOE 等位基因数，补录后可提高模型输入完整性。",
                     manageable ? new NextAction("ADD_FEATURE_APOE", "补录 APOE") : null));
         }
-        if (!features.getOrDefault("MRI_HIPPOCAMPUS_L", false)
-                && !features.getOrDefault("MRI_HIPPOCAMPUS_R", false)) {
-            gaps.add(new Gap(
-                    "MISSING_HIPPOCAMPUS_MRI",
-                    "缺少海马 MRI 指标",
-                    "WARN",
-                    "病历中没有左右海马影像指标，可稍后补录。",
-                    manageable ? new NextAction("ADD_FEATURE_MRI", "补录海马 MRI") : null));
+        boolean missingLeft = !features.getOrDefault("MRI_HIPPOCAMPUS_L", false);
+        boolean missingRight = !features.getOrDefault("MRI_HIPPOCAMPUS_R", false);
+        if (missingLeft || missingRight) {
+            String side = missingLeft && missingRight ? "双侧" : missingLeft ? "左侧" : "右侧";
+            gaps.add(new Gap("MISSING_HIPPOCAMPUS_MRI", "缺少海马 MRI 指标", "WARN",
+                    "病历中缺少" + side + "海马影像指标。",
+                    manageable ? new NextAction(missingLeft ? "ADD_FEATURE_MRI" : "ADD_FEATURE_MRI_R",
+                            "补录海马 MRI") : null));
         }
 
-        List<Map<String, Object>> visits = jdbc.queryForList(
+        List<LocalDate> visits = jdbc.queryForList(
                 "SELECT visit_date FROM visit WHERE subject_id=? AND is_current=TRUE "
                         + "ORDER BY visit_date DESC,id DESC LIMIT 1",
-                subjectId);
-        LocalDate lastVisit = visits.isEmpty() ? null : ((java.sql.Date) visits.get(0).get("visit_date")).toLocalDate();
+                LocalDate.class, subjectId);
+        LocalDate lastVisit = visits.isEmpty() ? null : visits.getFirst();
         long futureFollowUps = count(
                 "SELECT COUNT(*) FROM follow_up_plan WHERE subject_id=? AND status='PLANNED' "
                         + "AND scheduled_at>=?",
@@ -110,6 +110,35 @@ public class CareGapService {
                             ? "距上一次访视已超过 12 个月，且没有未来随访计划。"
                             : "已保存访视，但没有未来的随访计划。",
                     manageable ? new NextAction("SCHEDULE_FOLLOW_UP", "安排随访") : null));
+        }
+
+        List<String> quality = jdbc.queryForList("""
+                SELECT quality_status FROM quality_check WHERE subject_id=?
+                ORDER BY checked_at DESC,id DESC LIMIT 1
+                """, String.class, subjectId);
+        if (!quality.isEmpty() && !"PASS".equals(quality.getFirst())) {
+            boolean blocked = "BLOCKED".equals(quality.getFirst());
+            gaps.add(new Gap("QUALITY_ISSUES", blocked ? "最新质控存在阻断项" : "最新质控需要关注",
+                    blocked ? "CRITICAL" : "WARN", "打开质控查看问题并补充资料。",
+                    manageable ? new NextAction("OPEN_QUALITY", "查看质控") : null));
+        }
+        if (count("""
+                SELECT COUNT(*) FROM subject_permission p
+                JOIN sys_user u ON u.id=p.user_id AND u.status='ACTIVE'
+                JOIN user_role ur ON ur.user_id=u.id JOIN sys_role r ON r.id=ur.role_id
+                WHERE p.subject_id=? AND r.role_code='PATIENT'
+                """, subjectId) == 0) {
+            gaps.add(new Gap("MISSING_PATIENT_ACCOUNT", "尚无可用的患者账号绑定",
+                    "WARN", "请在档案的患者账号区域核对申请和发放状态。", null));
+        }
+        if (count("""
+                SELECT COUNT(*) FROM risk_assessment WHERE subject_id=?
+                """, subjectId) == 0 && count("""
+                SELECT COUNT(*) FROM research_table_task t JOIN research_table_snapshot s ON s.id=t.snapshot_id
+                WHERE s.subject_id=? AND t.status='COMPLETED'
+                """, subjectId) == 0) {
+            gaps.add(new Gap("NO_ASSESSMENT_RESULT", "尚无已完成评估结果",
+                    "WARN", "请核对当前访视、质控和评估申请状态。", null));
         }
 
         long legacyHigh = count(

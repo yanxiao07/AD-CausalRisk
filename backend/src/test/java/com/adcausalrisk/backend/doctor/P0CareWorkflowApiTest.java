@@ -67,7 +67,15 @@ class P0CareWorkflowApiTest {
         jdbc.update("INSERT INTO subject_permission(subject_id,user_id,permission_type) VALUES(?,?,'MANAGE')",
                 owned, doctorId);
         overdueFollowUp(owned, "负责档案逾期随访");
-        overdueFollowUp(subjectId(UNOWNED), "未授权档案逾期随访");
+        overdueFollowUp(subjectId(UNOWNED), "只读档案逾期随访");
+        jdbc.update("INSERT INTO subject_permission(subject_id,user_id,permission_type) VALUES(?,?,'VIEW')",
+                subjectId(UNOWNED), doctorId);
+        var shanghai = java.time.ZoneId.of("Asia/Shanghai");
+        var today = LocalDate.now(shanghai).atStartOfDay(shanghai).toInstant();
+        jdbc.update("""
+                INSERT INTO follow_up_plan(subject_id,scheduled_at,purpose,status,owner_id)
+                VALUES(?,?,?,'PLANNED',?)
+                """, owned, Timestamp.from(today), "今日随访", doctorId);
 
         JsonNode data = bodyOf(mockMvc.perform(get("/api/doctor/workbench").param("limit", "5")
                         .session(login("doctor")))
@@ -76,7 +84,11 @@ class P0CareWorkflowApiTest {
         assertThat(overdue.get("count").asLong()).isEqualTo(1);
         assertThat(overdue.get("items")).hasSize(1);
         assertThat(overdue.get("items").get(0).get("subjectCode").asText()).isEqualTo(OWNED);
-        assertThat(overdue.get("target").asText()).isEqualTo("/followups?view=ALL&due=overdue");
+        assertThat(overdue.get("target").asText()).isEqualTo("/followups?view=ALL&due=overdue&managedOnly=true");
+        JsonNode list = bodyOf(mockMvc.perform(get("/api/follow-ups").param("due", "overdue")
+                        .param("managedOnly", "true").session(login("doctor")))
+                .andExpect(status().isOk()).andReturn()).get("data");
+        assertThat(list.get("total").asLong()).isEqualTo(overdue.get("count").asLong());
     }
 
     @Test
@@ -116,7 +128,7 @@ class P0CareWorkflowApiTest {
     }
 
     @Test
-    void careGapsListMissingEvidenceAndAreEmptyWhenAllPresent() throws Exception {
+    void careGapsDetectMissingSideAccountAndAssessment() throws Exception {
         long missing = subject(OWNED, "缺口档案");
         jdbc.update("INSERT INTO subject_permission(subject_id,user_id,permission_type) VALUES(?,?,'MANAGE')",
                 missing, doctorId);
@@ -160,7 +172,13 @@ class P0CareWorkflowApiTest {
         JsonNode empty = bodyOf(mockMvc.perform(get("/api/subjects/{id}/care-gaps", complete)
                         .session(login("doctor")))
                 .andExpect(status().isOk()).andReturn()).get("data");
-        assertThat(empty.get("gaps")).isEmpty();
+        assertThat(empty.get("gaps").toString()).contains("MISSING_PATIENT_ACCOUNT", "NO_ASSESSMENT_RESULT")
+                .doesNotContain("MISSING_HIPPOCAMPUS_MRI", "NO_VISIT", "MISSING_FOLLOW_UP");
+        jdbc.update("UPDATE subject_feature SET is_current=FALSE WHERE subject_id=? AND feature_name='MRI_HIPPOCAMPUS_R'", complete);
+        JsonNode singleSide = bodyOf(mockMvc.perform(get("/api/subjects/{id}/care-gaps", complete)
+                        .session(login("doctor")))
+                .andExpect(status().isOk()).andReturn()).get("data");
+        assertThat(singleSide.get("gaps").toString()).contains("MISSING_HIPPOCAMPUS_MRI", "ADD_FEATURE_MRI_R");
     }
 
     private long subject(String code, String alias) {

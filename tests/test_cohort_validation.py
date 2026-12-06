@@ -1,6 +1,6 @@
 import unittest
 
-from research_runtime.cohort_validation import evaluate
+from research_runtime.cohort_validation import _auc, evaluate
 
 
 def cases(outcome, probability, count):
@@ -69,7 +69,7 @@ class CohortValidationTests(unittest.TestCase):
         dca = evaluate(rows)["metrics"]["extensions"]["decisionCurve"]
         self.assertTrue(dca["jointlySuppressed"])
         self.assertEqual(dca["suppressionRule"],
-                         "SUPPRESS_ANY_SELECTED_CELL_BELOW_FIVE_OR_ADJACENT_DIFFERENCE_BELOW_FIVE_OR_OUTCOME_CELL_BELOW_FIVE_OR_ADJACENT_OUTCOME_DIFFERENCE_BELOW_FIVE")
+                         "SUPPRESS_SMALL_JOINT_OUTCOME_THRESHOLD_CELL")
         self.assertTrue(all(point["suppressed"] for point in dca["model"]))
         self.assertTrue(all(point["netBenefit"] is None for point in dca["model"]))
 
@@ -115,6 +115,21 @@ class CohortValidationTests(unittest.TestCase):
         self.assertTrue(dca["jointlySuppressed"])
         self.assertTrue(all(point["suppressed"] for point in dca["model"]))
         self.assertTrue(all(point["netBenefit"] is None for point in dca["model"]))
+
+    def test_rank_auc_matches_pairwise_definition_with_ties(self):
+        labels = [1, 0, None, 0, 1, 1, 0]
+        probabilities = [0.2, 0.2, 0.4, 0.3, 0.3, 0.3, 0.8]
+        ad = [p for y, p in zip(labels, probabilities) if y == 1]
+        non_ad = [p for y, p in zip(labels, probabilities) if y == 0]
+        expected = sum((left > right) + 0.5 * (left == right)
+                       for left in ad for right in non_ad) / (len(ad) * len(non_ad))
+        self.assertEqual(_auc(labels, probabilities), expected)
+
+    def test_dca_suppresses_cases_below_the_lowest_threshold(self):
+        rows = cases("AD", 0.01, 1) + cases("AD", 0.10, 5) + cases("NO_EVENT", 0.10, 5)
+        dca = evaluate(rows)["metrics"]["extensions"]["decisionCurve"]
+        self.assertTrue(dca["jointlySuppressed"])
+        self.assertTrue(all(point["netBenefit"] is None for point in dca["model"] + dca["treatAll"]))
 
     def test_missing_outcome_sensitivity_uses_attainable_scenarios(self):
         rows = (cases("AD", 0.05, 5) + cases("OTHER_DEMENTIA", 0.05, 5)

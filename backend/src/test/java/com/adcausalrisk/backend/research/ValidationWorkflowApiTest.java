@@ -140,31 +140,21 @@ class ValidationWorkflowApiTest {
     @Test
     void doctorClosesCaseAfterReviewAndWritesAudit() throws Exception {
         String enrollmentId = enrollment("REPORTED");
-        frozenCohort(enrollmentId);
-        jdbc.update("""
-                INSERT INTO validation_cohort_report
-                    (id,researcher_id,project_code,artifact_sha256,snapshot_sha256,enrollment_ids_json,
-                     report_json,created_at)
-                VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
-                """, java.util.UUID.randomUUID().toString(), researcherId, PROJECT, "a".repeat(64),
-                "b".repeat(64), "[\"" + enrollmentId + "\"]",
-                "{\"status\":\"COMPLETED\",\"includedCases\":1,"
-                        + "\"metrics\":{\"knownCases\":1,\"unknownCases\":0,"
-                        + "\"meanPrediction\":0.5,\"brierBounds\":{\"lower\":0,\"upper\":1}},"
-                        + "\"snapshotSha256\":\"" + "b".repeat(64) + "\"}");
+        String version = frozenCohort(enrollmentId);
+        String reportId = savedReport(enrollmentId, version, true);
         MockHttpSession doctor = login("doctor");
 
         mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
                         .session(doctor)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(comment("START_REVIEW", "开始复核")))
+                        .content(comment("START_REVIEW", "开始复核", reportId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("DOCTOR_REVIEW"));
 
         mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
                         .session(doctor)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(comment("CLOSE", "复核完成，无异议")))
+                        .content(comment("CLOSE", "复核完成，无异议", reportId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("CLOSED"))
                 .andExpect(jsonPath("$.data.history[0].actorId").value(doctorId));
@@ -208,21 +198,75 @@ class ValidationWorkflowApiTest {
     @Test
     void emptyReportCannotBeReviewedOrClosed() throws Exception {
         String enrollmentId = enrollment("REPORTED");
+        String version = frozenCohort(enrollmentId);
+        String reportId = savedReport(enrollmentId, version, false);
+        transition(enrollmentId, login("doctor"), "START_REVIEW", reportId)
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void legacyReviewAndReplacingAReportRequireReviewOfTheCurrentBoundReport() throws Exception {
+        String enrollmentId = enrollment("DOCTOR_REVIEW");
+        String version = frozenCohort(enrollmentId);
+        String firstReport = savedReport(enrollmentId, version, true);
+        MockHttpSession doctor = login("doctor");
+        // The V52 state had a start event without a report/version binding.
+        jdbc.update("""
+                INSERT INTO validation_workflow_event
+                    (enrollment_id,from_status,to_status,action,actor_id,created_at)
+                VALUES (?, 'REPORTED','DOCTOR_REVIEW','START_REVIEW',?, CURRENT_TIMESTAMP)
+                """, enrollmentId, doctorId);
+
+        transition(enrollmentId, doctor, "CLOSE", firstReport).andExpect(status().isBadRequest());
+        transition(enrollmentId, doctor, "START_REVIEW", firstReport).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reviewReport.started").value(true));
+
+        String replacement = savedReport(enrollmentId, version, true);
+        transition(enrollmentId, doctor, "CLOSE", firstReport).andExpect(status().isConflict());
+        transition(enrollmentId, doctor, "CLOSE", replacement).andExpect(status().isBadRequest());
+        transition(enrollmentId, doctor, "START_REVIEW", replacement).andExpect(status().isOk());
+        transition(enrollmentId, doctor, "CLOSE", replacement).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("""
+                SELECT report_id FROM validation_workflow_event
+                WHERE enrollment_id=? AND action='CLOSE'
+                """, String.class, enrollmentId)).isEqualTo(replacement);
+    }
+
+    @Test
+    void reportFromADifferentFrozenVersionCannotBeReviewed() throws Exception {
+        String enrollmentId = enrollment("REPORTED");
+        String oldVersion = frozenCohort(enrollmentId);
+        String reportId = savedReport(enrollmentId, oldVersion, true);
         frozenCohort(enrollmentId);
+        transition(enrollmentId, login("doctor"), "START_REVIEW", reportId)
+                .andExpect(status().isBadRequest());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions transition(
+            String enrollmentId, MockHttpSession session, String action, String reportId) throws Exception {
+        return mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
+                .session(session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(comment(action, "复核", reportId)));
+    }
+
+    private String savedReport(String enrollmentId, String version, boolean valid) throws Exception {
+        String id = java.util.UUID.randomUUID().toString();
+        String digest = id.replace("-", "").repeat(2);
+        ValidationReportService.Bounds bounds = new ValidationReportService.Bounds(0, 1);
+        var metrics = new ValidationReportService.Metrics(0.25, null, 0.5, bounds,
+                new ValidationReportService.RateBounds(0, 1, false, false), bounds, 1, 0, null);
+        var report = new ValidationReportService.Report(id, PROJECT, "a".repeat(64), digest,
+                java.time.Instant.now(), "SAVED_CIF_24M_V1", 1, "COMPLETED", null, metrics,
+                "WAITING_FOR_INDEPENDENT_COMPARISON");
         jdbc.update("""
                 INSERT INTO validation_cohort_report
                     (id,researcher_id,project_code,artifact_sha256,snapshot_sha256,enrollment_ids_json,
-                     report_json,created_at)
-                VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
-                """, java.util.UUID.randomUUID().toString(), researcherId, PROJECT, "a".repeat(64),
-                "b".repeat(64), "[\"" + enrollmentId + "\"]", "{}");
-
-        mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
-                        .session(login("doctor"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(comment("START_REVIEW", "开始复核")))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
+                     report_json,created_at,cohort_version_id)
+                VALUES (?,?,?,?,?,?,?,?,?)
+                """, id, researcherId, PROJECT, "a".repeat(64), digest, json.writeValueAsString(java.util.List.of(enrollmentId)),
+                valid ? json.writeValueAsString(report) : "{}", java.sql.Timestamp.from(report.createdAt()), version);
+        return id;
     }
 
     @Test
@@ -303,25 +347,33 @@ class ValidationWorkflowApiTest {
         return id;
     }
 
-    private void frozenCohort(String enrollmentId) {
+    private String frozenCohort(String enrollmentId) {
         String cohortId = java.util.UUID.randomUUID().toString();
         jdbc.update("""
                 INSERT INTO research_cohort_version
                     (id,project_code,version_no,name,status,criteria_json,preview_case_count,
                      frozen_case_count,created_by,created_at,frozen_by,frozen_at)
                 VALUES (?,?,?,?, 'FROZEN','{}',1,1,?,CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP)
-                """, cohortId, PROJECT, 1, "Workflow fixture", adminId, adminId);
+                """, cohortId, PROJECT, jdbc.queryForObject(
+                "SELECT COALESCE(MAX(version_no),0) + 1 FROM research_cohort_version WHERE project_code=?",
+                Integer.class, PROJECT), "Workflow fixture", adminId, adminId);
         jdbc.update("""
                 INSERT INTO research_cohort_case
                     (cohort_version_id,subject_id,enrollment_id,case_code)
                 VALUES (?,?,?,?)
                 """, cohortId, subjectId, enrollmentId, "CASE-" + cohortId.substring(0, 8));
+        return cohortId;
     }
 
     private String comment(String action, String comment) throws Exception {
+        return comment(action, comment, null);
+    }
+
+    private String comment(String action, String comment, String reportId) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("action", action);
         body.put("comment", comment);
+        if (reportId != null) body.put("reportId", reportId);
         return json.writeValueAsString(body);
     }
 

@@ -1411,7 +1411,8 @@ class ResearchTableAssessmentService {
                 id).stream().findFirst().orElseThrow(() -> new BusinessException(ErrorCode.ACCESS_DENIED));
     }
 
-    ReviewQueue reviewQueue(String status, int page, int pageSize, String dataScope, AppUserPrincipal principal) {
+    ReviewQueue reviewQueue(String status, int page, int pageSize, String dataScope, boolean managedOnly,
+                            AppUserPrincipal principal) {
         requireReviewRole(principal);
         int safePage = Math.max(1, page);
         int safeSize = Math.max(1, Math.min(100, pageSize));
@@ -1419,13 +1420,15 @@ class ResearchTableAssessmentService {
         String reviewFilter = all ? "" : " AND t.review_status=?";
         String permissionFilter =
                 " AND EXISTS (SELECT 1 FROM subject_permission p WHERE p.subject_id=s.subject_id"
-                        + " AND p.user_id=? AND p.permission_type IN ('VIEW','MANAGE'))";
+                        + " AND p.user_id=? AND p.permission_type "
+                        + (managedOnly ? "='MANAGE')" : "IN ('VIEW','MANAGE'))");
         String from = """
                 FROM research_table_task t
                 JOIN research_table_snapshot s ON s.id=t.snapshot_id
                 JOIN subject sub ON sub.id=s.subject_id
                 WHERE t.status='COMPLETED'
-                """ + reviewFilter + permissionFilter + (dataScope == null ? "" : " AND s.data_scope=?");
+                """ + reviewFilter + permissionFilter
+                + (managedOnly ? " AND t.result_json IS NOT NULL" : "") + (dataScope == null ? "" : " AND s.data_scope=?");
         List<Object> params = new ArrayList<>();
         if (!all) params.add(status.toUpperCase(Locale.ROOT));
         params.add(principal.userId());

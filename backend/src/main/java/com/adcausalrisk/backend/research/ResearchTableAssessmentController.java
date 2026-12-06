@@ -249,9 +249,10 @@ public class ResearchTableAssessmentController {
                                @RequestParam(defaultValue = "1") int page,
                                @RequestParam(defaultValue = "20") int pageSize,
                                @RequestParam(required = false) String dataScope,
+                               @RequestParam(defaultValue = "false") boolean managedOnly,
                                Authentication auth) {
         return Envelope.success(service.reviewQueue(status, page, pageSize,
-                reportDataScope(dataScope), (AppUserPrincipal) auth.getPrincipal()));
+                reportDataScope(dataScope), managedOnly, (AppUserPrincipal) auth.getPrincipal()));
     }
 
     private static String reportDataScope(String value) {

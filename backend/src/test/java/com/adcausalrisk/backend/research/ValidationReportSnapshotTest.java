@@ -79,6 +79,29 @@ class ValidationReportSnapshotTest {
     }
 
     @Test
+    void reportReadsOnlyTheCurrentFrozenVersionAndStoresItsIdentity() {
+        var unbound = reports.run(actor, scope);
+        String version = UUID.randomUUID().toString();
+        jdbc.update("""
+                INSERT INTO research_project(project_code,name,status,created_by,created_at,updated_at)
+                VALUES (?,?,'ACTIVE',?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                """, scope.project(), scope.project(), actor.userId());
+        jdbc.update("""
+                INSERT INTO research_cohort_version(id,project_code,version_no,name,status,criteria_json,created_by,created_at)
+                VALUES (?,?,1,?,'FROZEN','{}',?,CURRENT_TIMESTAMP)
+                """, version, scope.project(), scope.project(), actor.userId());
+        when(cohort.latestFrozenVersion(scope.project(), actor.userId())).thenReturn(version);
+        when(cohort.frozenProjectCases(eq(actor), eq(scope.project()), eq(version), anyInt()))
+                .thenReturn(current.subList(0, 5));
+        assertThat(reports.latest(actor, scope)).isNull();
+        var bound = reports.run(actor, scope);
+        assertThat(bound.id()).isNotEqualTo(unbound.id());
+        assertThat(bound.includedCases()).isEqualTo(5);
+        assertThat(jdbc.queryForObject("SELECT cohort_version_id FROM validation_cohort_report WHERE id=?",
+                String.class, bound.id())).isEqualTo(version);
+    }
+
+    @Test
     void changedOutcomeDoesNotReuseAReportWithTheSameMembers() {
         reports.run(actor, scope);
         var first = current.get(0);
@@ -96,7 +119,8 @@ class ValidationReportSnapshotTest {
     void cohortCaseProjectionDoesNotExposeTheRawRequestOrProvenance() throws Exception {
         String rendered = json.writeValueAsString(current.get(0));
         assertThat(rendered)
-                .contains("clinicalInputSha256")
+                .doesNotContain("clinicalInputSha256")
+                .doesNotContain("dataVersion")
                 .doesNotContain("requestJson")
                 .doesNotContain("sourceRef")
                 .doesNotContain("rawValue")

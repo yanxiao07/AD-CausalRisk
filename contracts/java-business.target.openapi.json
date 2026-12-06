@@ -4141,6 +4141,12 @@
         },
         "parameters": [
           {
+            "name": "managedOnly",
+            "in": "query",
+            "description": "Limit the queue to archives the caller can manage.",
+            "schema": { "type": "boolean", "default": false }
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -4716,6 +4722,12 @@
           }
         },
         "parameters": [
+          {
+            "name": "managedOnly",
+            "in": "query",
+            "description": "Limit the queue to archives the caller can manage.",
+            "schema": { "type": "boolean", "default": false }
+          },
           {
             "name": "page",
             "in": "query",
@@ -11532,6 +11544,12 @@
         "operationId": "listResearchTaskReviewQueue",
         "summary": "医生查看研究模型复核队列",
         "parameters": [
+          {
+            "name": "managedOnly",
+            "in": "query",
+            "description": "Limit the queue to archives the caller can manage.",
+            "schema": { "type": "boolean", "default": false }
+          },
           {
             "name": "status",
             "in": "query",
@@ -23561,6 +23579,12 @@
           "createdAt"
         ],
         "properties": {
+          "reportId": {
+            "type": ["string", "null"]
+          },
+          "cohortVersionId": {
+            "type": ["string", "null"]
+          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -23616,6 +23640,22 @@
           "history"
         ],
         "properties": {
+          "reviewReport": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["id", "cohortVersionId", "createdAt", "includedCases", "meanPrediction",
+              "brierLower", "brierUpper", "started"],
+            "properties": {
+              "id": { "type": "string" },
+              "cohortVersionId": { "type": "string" },
+              "createdAt": { "type": "string", "format": "date-time" },
+              "includedCases": { "type": "integer", "minimum": 1 },
+              "meanPrediction": { "type": "number", "minimum": 0, "maximum": 1 },
+              "brierLower": { "type": "number", "minimum": 0, "maximum": 1 },
+              "brierUpper": { "type": "number", "minimum": 0, "maximum": 1 },
+              "started": { "type": "boolean" }
+            }
+          },
           "enrollmentId": {
             "type": "string"
           },
@@ -23623,7 +23663,7 @@
             "type": "string"
           },
           "subjectCode": {
-            "type": "string"
+            "type": ["string", "null"]
           },
           "status": {
             "type": "string",
@@ -23654,9 +23694,14 @@
           "action"
         ],
         "properties": {
+          "reportId": {
+            "type": ["string", "null"],
+            "description": "Required for START_REVIEW and CLOSE. Use the current reviewReport id."
+          },
           "action": {
             "type": "string",
             "enum": [
+              "ACCEPT",
               "SUBMIT",
               "AUTHORIZE",
               "START",

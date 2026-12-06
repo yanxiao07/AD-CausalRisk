@@ -497,6 +497,7 @@ async function loadPage(target = page.value) {
   loadError.value = ''
   try {
     const data = await listAssessments({
+      managedOnly: route.query.managedOnly === 'true',
       page: target,
       pageSize: pageSize.value,
       // 服务端筛选：后端 /api/assessments 支持 reviewStatus / riskLevel / keyword 等
@@ -642,6 +643,7 @@ async function loadResearch(target = researchPage.value) {
       let total = 0
       do {
         const data = await listResearchReviews({
+          managedOnly: route.query.managedOnly === 'true',
           status: researchFilter.value,
           page,
           pageSize: 100
@@ -660,6 +662,7 @@ async function loadResearch(target = researchPage.value) {
       researchPage.value = 1
     } else {
       const data = await listResearchReviews({
+        managedOnly: route.query.managedOnly === 'true',
         status: researchFilter.value,
         page: target,
         pageSize: researchPageSize.value
