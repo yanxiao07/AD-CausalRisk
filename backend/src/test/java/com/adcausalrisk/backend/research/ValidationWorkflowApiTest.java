@@ -336,6 +336,44 @@ class ValidationWorkflowApiTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void researcherTodoLimitIgnoresOtherResearchersCases() throws Exception {
+        long other = idOf("research_doctor");
+        jdbc.update("""
+                INSERT INTO research_project_member
+                    (project_code,user_id,member_role,active,added_by,added_at)
+                VALUES (?,?,'RESEARCHER',TRUE,?,CURRENT_TIMESTAMP)
+                """, PROJECT, other, adminId);
+        assertTodoAfterUnrelatedCases("researcher", "AUTHORIZED", other);
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void doctorTodoLimitIgnoresCasesOutsideTheirManagementScope() throws Exception {
+        assertTodoAfterUnrelatedCases("doctor", "REPORTED", researcherId);
+    }
+
+    private void assertTodoAfterUnrelatedCases(String username, String state, long otherResearcher) throws Exception {
+        String expected = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+        jdbc.update("UPDATE validation_cohort_enrollment SET id=? WHERE id=?", expected, enrollment(state));
+        for (int index = 0; index < 100; index++) {
+            Long unrelated = subjects.save(new Subject("WF-PAGE-" + index, "人工待办",
+                    Subject.Status.ACTIVE, "care-wf-api", Instant.now())).getId();
+            jdbc.update("""
+                    INSERT INTO validation_cohort_enrollment
+                        (id,project_code,subject_id,researcher_id,authorization_ref,granted_by,granted_at,
+                         review_status,workflow_status)
+                    VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP,'APPROVED',?)
+                    """, String.format("00000000-0000-0000-0000-%012d", index),
+                    PROJECT, unrelated, otherResearcher, "AUDIT-CONSTRUCTED", adminId, state);
+        }
+        mockMvc.perform(get("/api/research/validation-cohort/workflow/todos").session(login(username)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].enrollmentId").value(expected));
+    }
+
     private String enrollment(String status) {
         String id = java.util.UUID.randomUUID().toString();
         jdbc.update("""

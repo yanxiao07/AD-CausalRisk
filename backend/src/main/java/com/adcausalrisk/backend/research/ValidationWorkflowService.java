@@ -26,6 +26,7 @@ import java.util.Set;
 @Service
 public class ValidationWorkflowService {
     private static final int COMMENT_LIMIT = 500;
+    private static final int TODO_LIMIT = 100;
 
     private final JdbcTemplate jdbc;
     private final AuditService audit;
@@ -175,17 +176,8 @@ public class ValidationWorkflowService {
             case "DOCTOR" -> "REPORTED','DOCTOR_REVIEW";
             default -> throw new BusinessException(ErrorCode.ACCESS_DENIED);
         };
-        List<CaseRow> rows = jdbc.query("""
-                SELECT e.id,e.project_code,e.subject_id,e.researcher_id,s.subject_code,e.workflow_status
-                FROM validation_cohort_enrollment e JOIN subject s ON s.id=e.subject_id
-                WHERE e.workflow_status IN ('""" + statuses + "') ORDER BY e.id LIMIT 100",
-                this::mapRow);
         List<Todo> result = new ArrayList<>();
-        for (CaseRow row : rows) {
-            if ("RESEARCHER".equals(role)
-                    && (row.researcherId() != actor.userId()
-                    || !projects.isActiveMember(row.project(), actor.userId()))) continue;
-            if ("DOCTOR".equals(role) && !access.canManage(actor, row.subjectId())) continue;
+        for (CaseRow row : visibleTodoRows(actor, role, statuses)) {
             String alias = jdbc.queryForObject("SELECT alias FROM subject WHERE id=?", String.class, row.subjectId());
             String next;
             if ("DRAFT".equals(row.status())) {
@@ -212,6 +204,33 @@ public class ValidationWorkflowService {
                     row.status(), next, clock.instant()));
         }
         return result;
+    }
+
+    private List<CaseRow> visibleTodoRows(AppUserPrincipal actor, String role, String statuses) {
+        List<CaseRow> visible = new ArrayList<>();
+        String afterId = "";
+        // The limit applies to the caller's queue. Scan by ID so unrelated cases cannot consume it.
+        while (visible.size() < TODO_LIMIT) {
+            List<CaseRow> batch = jdbc.query("""
+                    SELECT e.id,e.project_code,e.subject_id,e.researcher_id,s.subject_code,e.workflow_status
+                    FROM validation_cohort_enrollment e JOIN subject s ON s.id=e.subject_id
+                    WHERE e.workflow_status IN ('%s') AND e.id > ?
+                    ORDER BY e.id LIMIT ?
+                    """.formatted(statuses), this::mapRow, afterId, TODO_LIMIT);
+            for (CaseRow row : batch) {
+                boolean permitted = switch (role) {
+                    case "RESEARCHER" -> row.researcherId() == actor.userId()
+                            && projects.isActiveMember(row.project(), actor.userId());
+                    case "DOCTOR" -> access.canManage(actor, row.subjectId());
+                    default -> true;
+                };
+                if (permitted) visible.add(row);
+                if (visible.size() == TODO_LIMIT) return visible;
+            }
+            if (batch.size() < TODO_LIMIT) break;
+            afterId = batch.getLast().enrollmentId();
+        }
+        return visible;
     }
 
     private List<Event> history(String enrollmentId) {

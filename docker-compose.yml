@@ -115,8 +115,8 @@ services:
 
   frontend:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: frontend/Dockerfile
     image: ad-causalrisk-frontend:local
     restart: unless-stopped
     depends_on:
