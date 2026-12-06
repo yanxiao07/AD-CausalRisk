@@ -1,0 +1,137 @@
+name: ad-causalrisk
+
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-ad_causalrisk}
+      MYSQL_USER: ${MYSQL_USER:-adcr}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  python-host:
+    build:
+      context: .
+      dockerfile: research_runtime/Dockerfile
+    image: ad-causalrisk-python-host:local
+    restart: unless-stopped
+    environment:
+      RESEARCH_HOST_TOKEN: ${RESEARCH_HOST_TOKEN:?set RESEARCH_HOST_TOKEN in .env}
+    command:
+      - python
+      - -B
+      - -m
+      - research_runtime.dynamic_host
+      - --host
+      - 0.0.0.0
+      # The host process refuses non-loopback binds unless this is explicit. The
+      # Compose network is private; the published port stays on 127.0.0.1.
+      - --allow-public
+      - --port
+      - "16301"
+      - --manifest
+      - /models/Model_Manifest.json
+      - --artifact
+      - /models/final__logistic.joblib
+      - --trusted-manifest-sha256
+      - ${MODEL_MANIFEST_SHA256:?set MODEL_MANIFEST_SHA256 in .env}
+      - --snapshot-dir
+      - /data/snapshots
+      - --token
+      - ${RESEARCH_HOST_TOKEN}
+    volumes:
+      - ${MODEL_DIR:-../controlled-model}:/models:ro
+      - research-snapshots:/data/snapshots
+    # Local debugging only. Remove the host port mapping in production so the host
+    # is reachable only by the backend on the Compose network.
+    ports:
+      - "127.0.0.1:16301:16301"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, urllib.request; req=urllib.request.Request('http://127.0.0.1:16301/api/research-table/v1/models', headers={'Authorization': 'Bearer ' + os.environ['RESEARCH_HOST_TOKEN']}); urllib.request.urlopen(req, timeout=3).read()"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: ad-causalrisk-backend:local
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      python-host:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      ADCR_DB_URL: "jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-ad_causalrisk}?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false"
+      ADCR_DB_USERNAME: ${MYSQL_USER:-adcr}
+      ADCR_DB_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      RESEARCH_TASK_EXECUTOR_ID: ${RESEARCH_TASK_EXECUTOR_ID:-backend-1}
+      RESEARCH_TABLE_BASE_URL: http://python-host:16301
+      RESEARCH_TABLE_BEARER_TOKEN: ${RESEARCH_HOST_TOKEN:?set RESEARCH_HOST_TOKEN in .env}
+      RESEARCH_TABLE_READ_TIMEOUT: ${RESEARCH_TABLE_READ_TIMEOUT:-600s}
+      RESEARCH_MODEL_MANIFEST_PATH: /models/Model_Manifest.json
+      RESEARCH_MODEL_TRUSTED_MANIFEST_SHA256: ${MODEL_MANIFEST_SHA256:?set MODEL_MANIFEST_SHA256 in .env}
+      RESEARCH_MODEL_ARTIFACT_SHA256: ${MODEL_ARTIFACT_SHA256:?set MODEL_ARTIFACT_SHA256 in .env}
+      RESEARCH_MODEL_SOFTWARE_LOCK_SHA256: ${MODEL_SOFTWARE_LOCK_SHA256:-29236beb6079c25aee004819b5b6c2188517872ae06d49ca320b6cb2ae0db66c}
+      RESEARCH_VALIDATION_PYTHON: /opt/venv/bin/python
+      RESEARCH_VALIDATION_WORKSPACE: /app
+      APP_SECURITY_CSRF_ENABLED: "true"
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      SERVER_SERVLET_SESSION_COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-lax}
+      SERVER_SERVLET_SESSION_COOKIE_HTTP_ONLY: "true"
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health
+      ADCR_MODEL_REPOSITORY_DIR: /data/model-repository
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
+    volumes:
+      - ${MODEL_DIR:-../controlled-model}:/models:ro
+      - model-repository:/data/model-repository
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: ad-causalrisk-frontend:local
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-80}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1/healthz >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  mysql-data:
+  model-repository:
+  research-snapshots:

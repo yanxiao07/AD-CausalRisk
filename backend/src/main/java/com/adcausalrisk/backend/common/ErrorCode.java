@@ -49,6 +49,9 @@ public enum ErrorCode {
     METHOD_NOT_ALLOWED(405, HttpStatus.METHOD_NOT_ALLOWED, "请求方法不被支持"),
     TASK_STATE_CONFLICT(409, HttpStatus.CONFLICT, "当前任务状态不支持此操作"),
 
+    /** The user re-previewed a batch after consent/project/member evidence changed. */
+    PREVIEW_STALE(409, HttpStatus.CONFLICT, "预览已失效，请重新预览后再提交"),
+
     UNSUPPORTED_MEDIA_TYPE(415, HttpStatus.UNSUPPORTED_MEDIA_TYPE, "不支持的请求 Content-Type"),
     RESEARCH_UNAVAILABLE(503, HttpStatus.SERVICE_UNAVAILABLE, "研究评估服务暂不可用"),
 

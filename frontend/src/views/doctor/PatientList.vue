@@ -21,7 +21,7 @@
         <el-input
           v-model="keyword"
           class="search"
-          placeholder="按档案编号搜索（服务端）"
+          placeholder="按档案编号或别名搜索（服务端）"
           clearable
           :prefix-icon="Search"
           @keyup.enter="search"
@@ -85,7 +85,19 @@
             @row-click="openDrawer"
             @keydown.enter="onRowKeydown"
           >
-            <el-table-column prop="subjectCode" label="档案编号" min-width="160" show-overflow-tooltip />
+            <el-table-column label="档案编号" min-width="210" show-overflow-tooltip>
+              <template #default="{ row }">
+                <span class="code-cell">{{ row.subjectCode }}</span>
+                <el-button
+                  text
+                  :icon="CopyDocument"
+                  class="copy-code"
+                  :aria-label="`复制档案编号 ${row.subjectCode}`"
+                  title="复制档案编号"
+                  @click.stop="copySubjectCode(row.subjectCode)"
+                />
+              </template>
+            </el-table-column>
             <el-table-column prop="alias" label="别名" min-width="140" show-overflow-tooltip />
             <el-table-column v-if="doctorView && showLegacy" label="资料来源" width="120">
               <template #default="{ row }">{{ subjectResearchScope(row) === CONSTRUCTED_VALIDATION ? '本机测试' : '研究资料' }}</template>
@@ -147,6 +159,14 @@
         <div class="drawer__head">
           <StatusTag :type="selected.status" />
           <span class="drawer__code">{{ selected.subjectCode }}</span>
+          <el-button
+            text
+            :icon="CopyDocument"
+            class="copy-code"
+            aria-label="复制档案编号"
+            title="复制档案编号"
+            @click.stop="copySubjectCode(selected.subjectCode)"
+          />
         </div>
 
         <el-tabs v-model="drawerTab" class="drawer-tabs">
@@ -162,6 +182,13 @@
             {{ formatTime(selected.createdAt) }}
           </el-descriptions-item>
         </el-descriptions>
+
+            <CareGapCard
+              v-if="selected"
+              :subject-id="selected.id"
+              class="drawer__section"
+              @action="handleCareGapAction"
+            />
 
             <section v-if="userStore.hasRole('DOCTOR') && canEditSubject" class="drawer__section onboarding">
               <h3>档案资料</h3>
@@ -209,6 +236,14 @@
                 @click="openEditSubject"
               >
                 编辑档案
+              </el-button>
+              <el-button
+                v-if="doctorView && canEditSubject"
+                size="small"
+                :icon="Flag"
+                @click="validationCandidateOpen = true"
+              >
+                标记为验证病例
               </el-button>
               <el-button
                 v-if="showLegacy && !doctorView"
@@ -597,6 +632,11 @@
                   </template>
                 </el-table-column>
                 <el-table-column prop="recordedAt" label="日期" min-width="112" />
+                <el-table-column label="操作" width="90">
+                  <template #default="{ row }">
+                    <el-button link type="primary" @click="openFeatureCorrection(row)">更正</el-button>
+                  </template>
+                </el-table-column>
               </el-table>
             </section>
 
@@ -698,6 +738,12 @@
       </template>
     </el-dialog>
 
+    <DoctorValidationCandidateDialog
+      v-model="validationCandidateOpen"
+      :subject="selected"
+      @created="validationCandidateOpen = false"
+    />
+
     <FollowUpDialog
       v-if="selected"
       v-model="followUpDialogOpen"
@@ -735,6 +781,13 @@
       v-if="selected"
       v-model="observationDialogOpen"
       :subject-id="selected.id"
+      @saved="onRecordSaved"
+    />
+    <FeatureCorrectionDialog
+      v-if="selected"
+      v-model="featureCorrectionOpen"
+      :subject-id="selected.id"
+      :feature="featureCorrectionTarget"
       @saved="onRecordSaved"
     />
 
@@ -780,11 +833,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   ChatDotRound,
+  CopyDocument,
   DataAnalysis,
   Document,
   DocumentAdd,
   EditPen,
   FirstAidKit,
+  Flag,
   Loading,
   Refresh,
   Search,
@@ -806,6 +861,7 @@ import SubjectFormDialog from '@/components/subject/SubjectFormDialog.vue'
 import DoctorArchiveIntake from '@/components/subject/DoctorArchiveIntake.vue'
 import VisitRecordDialog from '@/components/subject/VisitRecordDialog.vue'
 import FeatureRecordDialog from '@/components/subject/FeatureRecordDialog.vue'
+import FeatureCorrectionDialog from '@/components/subject/FeatureCorrectionDialog.vue'
 import { featureFields } from '@/components/subject/featureFields.js'
 import ObservationRecordDialog from '@/components/subject/ObservationRecordDialog.vue'
 import DataProvenancePanel from '@/components/subject/DataProvenancePanel.vue'
@@ -818,6 +874,8 @@ import { listFollowUps } from '@/api/followups.js'
 import { listResearchReports } from '@/api/research.js'
 import ResearchScopeSelect from '@/components/assessment/ResearchScopeSelect.vue'
 import ValidationFollowUp from '@/components/assessment/ValidationFollowUp.vue'
+import CareGapCard from '@/components/doctor/CareGapCard.vue'
+import DoctorValidationCandidateDialog from '@/components/doctor/DoctorValidationCandidateDialog.vue'
 import { CARE_WORKFLOW, CONSTRUCTED_VALIDATION, CONTROLLED_RESEARCH, researchScope, subjectResearchScope } from '@/utils/researchResults.js'
 import { getPatientOnboardingStatus, onboardingQualityLabel, requestPatientAccount } from '@/api/patientAccountRequests.js'
 import {
@@ -850,6 +908,31 @@ const statusFilter = ref('')
 
 const drawerOpen = ref(false)
 const selected = ref(null)
+
+async function copySubjectCode(code) {
+  if (!code) return
+  try {
+    await navigator.clipboard.writeText(code)
+    ElMessage.success(`档案编号已复制：${code}`)
+  } catch {
+    // Clipboard API can be blocked on non-HTTPS hosts; keep a local fallback so the
+    // doctor can still hand the exact code to the researcher.
+    const textarea = document.createElement('textarea')
+    textarea.value = code
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.appendChild(textarea)
+    textarea.select()
+    try {
+      document.execCommand('copy')
+      ElMessage.success(`档案编号已复制：${code}`)
+    } catch {
+      ElMessage.warning(`复制失败，请手动记录档案编号：${code}`)
+    } finally {
+      textarea.remove()
+    }
+  }
+}
 const isCareArchive = computed(() => selected.value?.dataVersion?.startsWith('care-'))
 const reportScope = computed(() => subjectResearchScope(selected.value))
 const visits = ref([])
@@ -861,11 +944,14 @@ const followUpDialogOpen = ref(false)
 // ---- 档案维护：新建 / 编辑 / 补录 / 图谱对比 ----
 const subjectFormOpen = ref(false)
 const archiveIntakeOpen = ref(false)
+const validationCandidateOpen = ref(false)
 const subjectFormMode = ref('create')
 const visitDialogOpen = ref(false)
 const visitInitial = ref(null)
 const featureDialogOpen = ref(false)
 const featureInitial = ref('')
+const featureCorrectionOpen = ref(false)
+const featureCorrectionTarget = ref(null)
 const observationDialogOpen = ref(false)
 const graphDiffOpen = ref(false)
 const qualityCheckOpen = ref(false)
@@ -1002,6 +1088,25 @@ function openFeatureRecord(code = '') {
   featureInitial.value = code
   drawerTab.value = 'records'
   featureDialogOpen.value = true
+}
+
+function openFeatureCorrection(feature) {
+  featureCorrectionTarget.value = feature
+  featureCorrectionOpen.value = true
+}
+
+function handleCareGapAction(action) {
+  const type = String(action?.type || '')
+  if (type === 'ADD_FEATURE_APOE') return openFeatureRecord('APOE_E4_COUNT')
+  if (type === 'ADD_FEATURE_MRI') return openFeatureRecord('MRI_HIPPOCAMPUS_L')
+  if (type === 'ADD_VISIT') return openVisitRecord()
+  if (type === 'SCHEDULE_FOLLOW_UP') {
+    followUpDialogOpen.value = true
+    return
+  }
+  if (type === 'OPEN_RESEARCH_REVIEW' || type === 'OPEN_LEGACY_REVIEW') {
+    drawerTab.value = 'research'
+  }
 }
 
 function openTestIntake(view) {
@@ -1757,6 +1862,21 @@ onBeforeUnmount(() => {
   font-family: var(--font-display);
   font-size: 14px;
   color: var(--muted);
+}
+
+.code-cell {
+  margin-right: 2px;
+  font-family: var(--font-display);
+}
+
+.copy-code {
+  min-width: 28px;
+  padding: 2px 4px;
+  color: var(--muted);
+}
+
+.copy-code:hover {
+  color: var(--primary);
 }
 
 .drawer__desc :deep(.el-descriptions__label) {

@@ -38,6 +38,12 @@ const routes = [
     meta: { title: '医生工作台', layout: 'sidebar', roles: ['DOCTOR'] }
   },
   {
+    path: '/workbench/failures',
+    name: 'FailureQueue',
+    component: () => import('../views/doctor/FailureQueue.vue'),
+    meta: { title: '失败任务明细', layout: 'sidebar', roles: ['DOCTOR'] }
+  },
+  {
     path: '/researcher',
     name: 'ResearcherHome',
     component: () => import('../views/researcher/ResearchHome.vue'),
@@ -135,6 +141,12 @@ const routes = [
     meta: { title: '验证资料授权', layout: 'sidebar', roles: ['ADMIN'] }
   },
   {
+    path: '/admin/patients',
+    name: 'PatientIdentity',
+    component: () => import('../views/admin/PatientIdentity.vue'),
+    meta: { title: '多档案身份核对', layout: 'sidebar', roles: ['ADMIN'] }
+  },
+  {
     path: '/reports',
     name: 'ReportList',
     beforeEnter: to => {
@@ -197,6 +209,12 @@ const routes = [
     name: 'ResearchEvidence',
     component: () => import('../views/researcher/ResearchEvidence.vue'),
     meta: { title: '模型验证与更新', layout: 'sidebar', roles: ['RESEARCHER', 'ADMIN'] }
+  },
+  {
+    path: '/research/cohorts',
+    name: 'ResearchCohorts',
+    component: () => import('../views/researcher/ResearchCohorts.vue'),
+    meta: { title: '项目队列与结局完整性', layout: 'sidebar', roles: ['RESEARCHER'] }
   },
   {
     path: '/:pathMatch(.*)*',

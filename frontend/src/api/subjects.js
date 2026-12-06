@@ -76,6 +76,11 @@ export function createSubjectFeature(subjectId, payload) {
   return request.post(`/subjects/${subjectId}/features`, payload)
 }
 
+/** PATCH /api/subjects/{subjectId}/features/{featureId} —— 追加特征更正版本。 */
+export function correctSubjectFeature(subjectId, featureId, payload) {
+  return request.patch(`/subjects/${subjectId}/features/${featureId}`, payload)
+}
+
 /**
  * POST /api/subjects/{subjectId}/observations —— 补录观测（访视型或特征型）。
  * body：{ kind, visitCode, visitDate, mmse, moca, cdrSb, featureName, featureValue,
@@ -108,6 +113,11 @@ export function getVisitSources(subjectId) {
  */
 export function getSubjectCapabilities(subjectId) {
   return request.get(`/subjects/${subjectId}/capabilities`)
+}
+
+/** GET /api/subjects/{id}/care-gaps —— 当前档案的 care gap 清单。 */
+export function getSubjectCareGaps(subjectId) {
+  return request.get(`/subjects/${subjectId}/care-gaps`)
 }
 
 /**

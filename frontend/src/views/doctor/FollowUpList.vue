@@ -28,6 +28,15 @@
           <el-option label="未来 7 天" value="next7" />
         </el-select>
         <span class="filter__count">共 {{ allTotal }} 条待办</span>
+        <el-button
+          type="primary"
+          size="small"
+          :disabled="selectedTodo.length === 0"
+          :loading="batchSubmitting"
+          @click="openBatch"
+        >
+          批量安排（{{ selectedTodo.length }}）
+        </el-button>
       </div>
 
       <el-skeleton v-if="allLoading && allItems.length === 0" :rows="4" animated />
@@ -48,7 +57,8 @@
         description="当前时间窗口内没有计划中的随访；可以换一个时间范围，或切回「按受试者」单独查看。"
       />
 
-      <el-table v-else :data="allItems" class="table" row-key="id">
+      <el-table v-else :data="allItems" class="table" row-key="id" @selection-change="onSelectionChange">
+        <el-table-column type="selection" width="48" :selectable="isOverdue" />
         <el-table-column label="计划时间" width="200">
           <template #default="{ row }">
             <span :class="{ 'is-overdue': isOverdue(row) }">{{ formatTime(row.scheduledAt) }}</span>
@@ -209,6 +219,55 @@
       </DataCard>
     </template>
 
+    <el-dialog v-model="batchDialogOpen" title="批量安排随访" width="560px">
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="仅对已逾期且状态为 PLANNED 的随访批量安排；单次最多 50 条。"
+        class="batch-alert"
+      />
+      <p class="batch-count">已选 {{ selectedTodo.length }} 条逾期随访</p>
+      <el-form label-width="96px" class="batch-form">
+        <el-form-item label="计划时间" required>
+          <el-date-picker
+            v-model="batchForm.scheduledAt"
+            type="datetime"
+            placeholder="选择新的随访时间"
+            value-format="YYYY-MM-DDTHH:mm:ss"
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item label="随访目的" required>
+          <el-input v-model="batchForm.purpose" maxlength="120" placeholder="例如：认知量表复查" />
+        </el-form-item>
+        <el-form-item label="地点">
+          <el-input v-model="batchForm.visitLocation" maxlength="120" placeholder="例如：C404 记忆门诊" />
+        </el-form-item>
+        <el-form-item label="准备事项">
+          <el-input v-model="batchForm.preparation" type="textarea" :rows="2" maxlength="200" placeholder="例如：携带既往报告" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="batchDialogOpen = false">取消</el-button>
+        <el-button type="primary" :loading="batchSubmitting" @click="submitBatch">确认批量安排</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="batchResultOpen" title="批量安排结果" width="640px">
+      <p class="batch-count">
+        成功 {{ batchResult.success }} 条，失败 {{ batchResult.failed }} 条
+        <el-tag v-if="batchResult.replayed" size="small" type="info">幂等重放</el-tag>
+      </p>
+      <el-table v-if="batchResult.failures.length" :data="batchResult.failures" size="small">
+        <el-table-column prop="subjectCode" label="档案" width="160" />
+        <el-table-column prop="error" label="失败原因" />
+      </el-table>
+      <template #footer>
+        <el-button type="primary" @click="batchResultOpen = false; loadAll(todoPage)">关闭并刷新</el-button>
+      </template>
+    </el-dialog>
+
     <FollowUpDialog
       v-if="subjectId || editingPlan"
       v-model="dialogOpen"
@@ -220,7 +279,8 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Refresh, Timer, User, WarningFilled } from '@element-plus/icons-vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -229,9 +289,10 @@ import StatusTag from '@/components/common/StatusTag.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import FollowUpDialog from '@/components/followup/FollowUpDialog.vue'
 import { listSubjects } from '@/api/subjects.js'
-import { declineReschedule, listFollowUps, listFollowUpsPaged, updateFollowUp } from '@/api/followups.js'
+import { createFollowUpBatch, declineReschedule, listFollowUps, listFollowUpsPaged, updateFollowUp } from '@/api/followups.js'
 import { downloadCsv } from '@/utils/csv.js'
 
+const route = useRoute()
 const view = ref('BY_SUBJECT')
 
 const subjects = ref([])
@@ -281,6 +342,67 @@ const allError = ref('')
 const due = ref('')
 const todoPage = ref(1)
 const todoPageSize = ref(20)
+
+const selectedTodo = ref([])
+const batchDialogOpen = ref(false)
+const batchSubmitting = ref(false)
+const batchResultOpen = ref(false)
+const batchKey = ref('')
+const batchForm = reactive({
+  scheduledAt: '',
+  purpose: '认知量表复查',
+  visitLocation: '',
+  preparation: ''
+})
+const batchResult = reactive({ success: 0, failed: 0, replayed: false, failures: [] })
+
+function onSelectionChange(rows) {
+  selectedTodo.value = rows
+}
+
+function openBatch() {
+  batchKey.value = `fh-batch-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  batchResultOpen.value = false
+  batchDialogOpen.value = true
+}
+
+async function submitBatch() {
+  if (!batchForm.scheduledAt || !batchForm.purpose.trim()) {
+    ElMessage.warning('请填写计划时间和随访目的')
+    return
+  }
+  if (selectedTodo.value.length === 0) return
+  batchSubmitting.value = true
+  try {
+    const scheduledAt = new Date(batchForm.scheduledAt).toISOString()
+    const items = selectedTodo.value.map((row) => ({
+      subjectId: row.subjectId,
+      scheduledAt,
+      purpose: batchForm.purpose.trim(),
+      visitLocation: batchForm.visitLocation.trim() || null,
+      preparation: batchForm.preparation.trim() || null
+    }))
+    const data = await createFollowUpBatch(items, batchKey.value)
+    const results = Array.isArray(data?.results) ? data.results : []
+    const failures = results
+      .filter((item) => !item.success)
+      .map((item) => ({
+        subjectCode: selectedTodo.value[item.index]?.subjectCode || `#${item.subjectId}`,
+        error: item.error || '安排失败'
+      }))
+    batchResult.success = results.filter((item) => item.success).length
+    batchResult.failed = failures.length
+    batchResult.replayed = Boolean(data?.replayed)
+    batchResult.failures = failures
+    batchDialogOpen.value = false
+    batchResultOpen.value = true
+    await loadAll(todoPage.value)
+  } catch {
+    // request.js 已提示错误；保留当前选择便于修正后重试
+  } finally {
+    batchSubmitting.value = false
+  }
+}
 
 /** 请求序号守卫：切换受试者/视图时只认最后一次查询 */
 let requestSeq = 0
@@ -468,6 +590,11 @@ function reload() {
 
 onMounted(async () => {
   await loadSubjects()
+  if (String(route.query.view || '').toUpperCase() === 'ALL') {
+    view.value = 'ALL'
+    due.value = String(route.query.due || '')
+    await loadAll(1)
+  }
 })
 </script>
 
@@ -537,5 +664,20 @@ onMounted(async () => {
 
 .overdue-tag {
   margin-left: 8px;
+}
+
+.batch-alert {
+  margin-bottom: 12px;
+}
+
+.batch-count {
+  margin: 4px 0 14px;
+  font-size: 13px;
+  color: var(--ink-700);
+  font-weight: 600;
+}
+
+.batch-form {
+  margin-top: 4px;
 }
 </style>

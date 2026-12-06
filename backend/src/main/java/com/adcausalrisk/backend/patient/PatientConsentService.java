@@ -22,7 +22,8 @@ import java.util.List;
  * <p>研究侧在「新增验证队列授权」「录入科研随访」以及「读取队列与报告」三处读本表的最新一行：
  * 患者明确关闭「科研使用」后不再新增队列授权，也不再出现在研究侧的读取结果里；
  * 明确关闭「随访联系」后不再录入科研随访。已入组的记录本身保留，退出由管理员显式撤销。
- * 未表态（没有记录）时沿用医院既有的伦理与授权流程，不在这里替代它。
+ * 未表态（没有记录）也不再允许新增科研/验证授权：科研使用必须由患者明确允许，
+ * 医院既有的伦理与授权流程仍需另行完成，不能用「未表态」代替患者本人的科研同意。
  * 临床诊疗需要的复诊安排不受这两个开关影响。
  */
 @Service
@@ -42,8 +43,8 @@ public class PatientConsentService {
     public record ConsentRecord(boolean researchUse, boolean followUpContact, Instant recordedAt) {}
 
     /**
-     * 给研究侧判断用的当前决定。{@code decided=false} 表示患者从未表态，此时研究侧不应把
-     * 「没有记录」当成「已经拒绝」，否则会静默阻断医院既有的授权流程。
+     * 给研究侧判断用的当前决定。{@code decided=false} 表示患者从未表态；研究侧必须按
+     * 「没有科研同意」处理，不能默认放行，但前端应显示「未设置」而不是「已拒绝」。
      */
     public record ConsentDecision(boolean decided, boolean researchUse, boolean followUpContact,
                                   Instant recordedAt) {}

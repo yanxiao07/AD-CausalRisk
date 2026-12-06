@@ -14,6 +14,11 @@ export function listAuditLogs() {
  * 过滤参数：eventType / actorId / traceId / keyword / from / to；data 为 { items, page, pageSize, total }。
  * 注意这是新增的分页端点，老的 /audit-logs 仍返回数组。
  */
+/** GET /api/audit-logs/{id}/payload —— ADMIN；无捕获时 data 为 null。 */
+export function getAuditPayload(id) {
+  return request.get(`/audit-logs/${id}/payload`)
+}
+
 export function listAuditLogsPaged({
   page = 1,
   pageSize = 20,

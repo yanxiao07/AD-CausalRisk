@@ -81,7 +81,7 @@ Set-Location AD-CausalRisk
 
 ### 启动 Java 与 Vue
 
-在终端一从仓库根目录启动 Java。以下使用专用演练文件库，Flyway 初始化 V1–V37。H2 驱动由 Maven 测试依赖提供，所以演练命令显式加载该类路径。
+在终端一从仓库根目录启动 Java。以下使用专用演练文件库，Flyway 初始化 V1–V51。H2 驱动由 Maven 测试依赖提供，所以演练命令显式加载该类路径。
 
 ```powershell
 Set-Location backend
@@ -149,7 +149,7 @@ Pop-Location
 
 | 范围 | 交付状态 |
 | --- | --- |
-| Java / Vue / Python | 当前 OpenAPI 141 个操作，迁移至 V37。本轮 Windows Java 全量 508 项、Python 全量 805 项及 41 项图谱与契约专项通过，Vue 构建通过。远端结果见仓库Actions。 |
+| Java / Vue / Python | 当前 OpenAPI 183 个操作，迁移至 V51。本轮 Windows Java 全量 547 项、Python 指标专项 7 项及 41 项图谱与契约专项通过，Vue 构建通过（2483 modules）。远端结果见仓库Actions。 |
 | 数据库与角色联调 | H2 和隔离 MySQL 8.0.46 验证过升级、查询和持久化。Edge 用人工档案走过账号交接、CSV、实际 Python 推理、报告、发布、撤回及复诊。 |
 | 科研 | 已有七变量和十变量表格基线。当前解释展示同一次预测的输入贡献及局限。个人因果识别、图引导的预测增益和独立队列有效性仍需科研证据。 |
 | 医院与患者应用 | 真实回顾性病例需取得同次访视的原始来源、量表完成、独立质控及使用和执行许可。老年用户真机试用、医院号源、HIS、消息通知和正式部署仍待对应验收。 |
@@ -165,6 +165,7 @@ Pop-Location
 | [用户指南](docs/User_Guide.md) | 四角色操作、测试资料到批量评估、备忘卡片和报告回读 |
 | [业务状态](docs/Business_Feature_Status.md) · [设计指南](docs/Design_Guide.md) | 角色、工作流、权限和兼容说明 |
 | [Java 后端](backend/README.md) · [Vue 前端](frontend/README.md) · [研究运行时](research_runtime/README.md) | 各模块的启动、配置、构建和调试 |
+| [生产部署](docs/Production_Deployment.md) · [docker-compose.yml](docker-compose.yml) | 容器拓扑、TLS、Cookie、备份恢复、Actuator 监控 |
 | [Java OpenAPI](contracts/java-business.target.openapi.json) · [研究宿主 OpenAPI](docs/contracts/research-table-agent.draft.openapi.json) · [集成契约](docs/Integration_Contract.md) | 接口、认证、数据范围和失败回执 |
 | [研究主线](docs/Research_Core_Principles.md) · [研究进展](docs/Research_Progress_and_Integration.md) · [受控资料准入](docs/Research_Host_Evidence_Admission.md) | 模型证据、适用边界和真实来源要求 |
 | [发布说明](docs/Release_Notes_v1.0.md) · [贡献指南](CONTRIBUTING.md) | 变更历史、分支和评审流程 |

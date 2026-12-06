@@ -8,6 +8,9 @@
     >
       <template #extra>
         <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+        <router-link to="/admin/patients" class="admin-link-button">
+          <el-button>多档案身份核对</el-button>
+        </router-link>
         <el-button type="primary" :icon="Plus" @click="openCreate">新增用户</el-button>
       </template>
     </PageHeader>

@@ -1,7 +1,9 @@
 import request from './request.js'
 
 export const getPatientPublication = id => request.get(`/research/table-assessment-tasks/${id}/patient-publication`)
-export const publishPatientMessage = (id, message) => request.put(`/research/table-assessment-tasks/${id}/patient-publication`, { message })
+export const getPatientConclusionTemplates = () => request.get('/patient-conclusion-templates')
+export const publishPatientMessage = (id, { message, templateCode }) =>
+  request.put(`/research/table-assessment-tasks/${id}/patient-publication`, { message, templateCode })
 export const withdrawPatientMessage = id => request.delete(`/research/table-assessment-tasks/${id}/patient-publication`)
 export function importModelCsv(file, preview) {
   const body = new FormData()
@@ -182,9 +184,9 @@ export function reviewResearchTask(taskId, { decision, comment }) {
  * GET /api/research/table-assessment-tasks/reports?status&page&pageSize
  * 统一研究验证报告列表：医生按档案授权、研究员按本人任务。
  */
-export function listResearchReports({ status = 'ALL', page = 1, pageSize = 20, dataScope, subjectId } = {}) {
+export function listResearchReports({ status = 'ALL', page = 1, pageSize = 20, dataScope, subjectId, publication } = {}) {
   return request.get('/research/table-assessment-tasks/reports', {
-    params: { status, page, pageSize, dataScope, subjectId },
+    params: { status, page, pageSize, dataScope, subjectId, publication },
     silent: true
   })
 }

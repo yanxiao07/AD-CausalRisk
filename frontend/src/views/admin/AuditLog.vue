@@ -91,11 +91,11 @@
           type="info"
           :closable="false"
           show-icon
-          title="当前审计表未持久化完整请求体与响应体"
-          description="audit_log 只记录事件类型、TraceId、操作人、摘要和时间。下方 payload 是由已记录字段重建的审计快照；如后续需要完整请求/响应，需要扩展审计表和写入逻辑。"
+          title="审计 payload 已脱敏"
+          description="请求/响应中的密码、令牌、授权头与 secret 字段会替换为 ***；未捕获 payload 的历史事件仅展示审计快照。"
         />
 
-        <h3 class="detail-title">审计快照（payload）</h3>
+        <h3 class="detail-title">请求 payload</h3>
         <pre class="detail-json">{{ payloadText }}</pre>
 
         <h3 class="detail-title">返回结果</h3>
@@ -112,7 +112,7 @@ import { Refresh, Search } from '@element-plus/icons-vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import DataCard from '@/components/common/DataCard.vue'
 import AuditStream from '@/components/admin/AuditStream.vue'
-import { listAuditLogsPaged } from '@/api/audit.js'
+import { getAuditPayload, listAuditLogsPaged } from '@/api/audit.js'
 import { formatDateTime } from '@/utils/datetime.js'
 
 const items = ref([])
@@ -127,8 +127,17 @@ const loading = ref(false)
 const error = ref('')
 const detailOpen = ref(false)
 const selected = ref(null)
+const payload = ref(null)
+const payloadLoading = ref(false)
 
 const payloadText = computed(() => {
+  if (payload.value?.requestJson) {
+    try {
+      return JSON.stringify(JSON.parse(payload.value.requestJson), null, 2)
+    } catch {
+      return payload.value.requestJson
+    }
+  }
   if (!selected.value) return ''
   return JSON.stringify({
     auditId: selected.value.id,
@@ -140,11 +149,29 @@ const payloadText = computed(() => {
   }, null, 2)
 })
 
-const resultText = computed(() => selected.value?.summary || '当前审计记录没有单独的返回体')
+const resultText = computed(() => {
+  if (payload.value?.responseJson) {
+    try {
+      return JSON.stringify(JSON.parse(payload.value.responseJson), null, 2)
+    } catch {
+      return payload.value.responseJson
+    }
+  }
+  return selected.value?.summary || '当前审计记录没有单独的返回体'
+})
 
-function openDetail(row) {
+async function openDetail(row) {
   selected.value = row
+  payload.value = null
   detailOpen.value = true
+  payloadLoading.value = true
+  try {
+    payload.value = await getAuditPayload(row.id)
+  } catch {
+    payload.value = null
+  } finally {
+    payloadLoading.value = false
+  }
 }
 
 function formatDetailTime(value) {

@@ -8,8 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -266,9 +268,83 @@ class FollowUpApiTest {
         assertThat(dbStatus(followUpId)).as("no refused call may touch the row").isEqualTo("PLANNED");
     }
 
+    /** Scenario 7: batch follow-up is idempotent and keeps partial success rows. */
+    @Test
+    void batchFollowUpIsIdempotentAndReportsPartialFailure() throws Exception {
+        MockHttpSession admin = login("admin");
+        String key = "batch-" + UUID.randomUUID();
+
+        JsonNode first = bodyOf(mockMvc.perform(post("/api/follow-ups/batch")
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(batchJson())
+                        .session(admin))
+                .andExpect(status().isOk())
+                .andReturn());
+
+        JsonNode firstResults = first.get("data").get("results");
+        assertThat(first.get("data").get("replayed").asBoolean()).isFalse();
+        assertThat(firstResults.size()).isEqualTo(2);
+        assertThat(firstResults.get(0).get("success").asBoolean()).isTrue();
+        assertThat(firstResults.get(1).get("success").asBoolean()).isFalse();
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM follow_up_plan WHERE subject_id = ?", Integer.class, subjectId))
+                .isEqualTo(1);
+
+        JsonNode replay = bodyOf(mockMvc.perform(post("/api/follow-ups/batch")
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(batchJson())
+                        .session(admin))
+                .andExpect(status().isOk())
+                .andReturn());
+        assertThat(replay.get("data").get("replayed").asBoolean()).isTrue();
+        assertThat(replay.get("data").get("results").size()).isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM follow_up_plan WHERE subject_id = ?", Integer.class, subjectId))
+                .isEqualTo(1);
+    }
+
+    /** Scenario 8: the key is reserved before any follow-up row is created. */
+    @Test
+    void batchFollowUpReservationPreventsDuplicatePlans() throws Exception {
+        MockHttpSession admin = login("admin");
+        String key = "batch-reserved-" + UUID.randomUUID();
+        Long adminId = jdbc.queryForObject(
+                "SELECT id FROM sys_user WHERE username='admin'", Long.class);
+        jdbc.update(
+                "INSERT INTO follow_up_batch_operation"
+                        + " (id,idempotency_key,created_by,created_at,result_json) VALUES (?,?,?,?,NULL)",
+                UUID.randomUUID().toString(), key, adminId, LocalDateTime.now());
+        int before = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM follow_up_plan WHERE subject_id = ?", Integer.class, subjectId);
+
+        JsonNode refused = bodyOf(mockMvc.perform(post("/api/follow-ups/batch")
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(batchJson())
+                        .session(admin))
+                .andExpect(status().isConflict())
+                .andReturn());
+        assertThat(refused.get("errorCode").asText()).isEqualTo("TASK_STATE_CONFLICT");
+        assertThat(jdbc.queryForObject(
+                "SELECT COUNT(*) FROM follow_up_plan WHERE subject_id = ?", Integer.class, subjectId))
+                .isEqualTo(before);
+    }
+
     // ------------------------------------------------------------------
     // helpers
     // ------------------------------------------------------------------
+
+    private String batchJson() throws Exception {
+        Map<String, Object> valid = new LinkedHashMap<>();
+        valid.put("subjectId", subjectId);
+        valid.put("scheduledAt", Instant.now().plus(30, ChronoUnit.DAYS).toString());
+        valid.put("purpose", "批量随访");
+        Map<String, Object> invalid = new LinkedHashMap<>(valid);
+        invalid.put("subjectId", 999_999_999L);
+        return objectMapper.writeValueAsString(Map.of("items", List.of(valid, invalid)));
+    }
 
     private long createFollowUp(MockHttpSession session) throws Exception {
         JsonNode body = bodyOf(mockMvc.perform(post("/api/follow-ups")

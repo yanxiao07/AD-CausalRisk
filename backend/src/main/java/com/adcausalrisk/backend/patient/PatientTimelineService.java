@@ -19,7 +19,9 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 健康时间轴：把访视、量表、医生结论、复诊安排按时间倒序排成一条时间线。
@@ -93,6 +95,7 @@ public class PatientTimelineService {
         boolean rawScores = accessPolicy.canReadRawScores(principal, subjectId);
         events.addAll(visitEvents(subjectId, rawScores));
         events.addAll(assessmentEvents(subjectId));
+        events.addAll(publicationEvents(subjectId));
         events.addAll(followUpEvents(subjectId));
         events.sort(Comparator.comparing(TimelineEvent::occurredAt).reversed());
         if (events.size() > MAX_EVENTS) {
@@ -159,9 +162,54 @@ public class PatientTimelineService {
         return events;
     }
 
+    /**
+     * Only the latest PUBLISHED revision of a confirmed task is visible. If the latest revision is
+     * WITHDRAWN, the subquery does not match and the event disappears; the patient still sees raw
+     * model output nowhere in this timeline.
+     */
+    private List<TimelineEvent> publicationEvents(Long subjectId) {
+        return jdbc.query(
+                """
+                SELECT p.message, p.recorded_at
+                  FROM patient_research_publication p
+                  JOIN research_table_task t ON t.id = p.task_id
+                  JOIN research_table_snapshot s ON s.id = t.snapshot_id
+                 WHERE s.subject_id = ?
+                   AND p.action = 'PUBLISHED'
+                   AND p.id = (SELECT MAX(p2.id)
+                                 FROM patient_research_publication p2
+                                WHERE p2.task_id = p.task_id)
+                   AND t.status = 'COMPLETED'
+                   AND t.review_status = 'CONFIRMED'
+                   AND p.recorded_at IS NOT NULL
+                 ORDER BY p.recorded_at DESC, p.id DESC
+                """,
+                (rs, rowNum) -> new TimelineEvent(
+                        "PUBLICATION",
+                        rs.getTimestamp("recorded_at").toInstant(),
+                        "医生说明",
+                        rs.getString("message"),
+                        null,
+                        List.of()),
+                subjectId);
+    }
+
     private List<TimelineEvent> followUpEvents(Long subjectId) {
         List<TimelineEvent> events = new ArrayList<>();
         Instant now = Instant.now();
+        Map<Long, String> responses = new HashMap<>();
+        jdbc.query(
+                """
+                SELECT r.follow_up_id, r.response_status
+                  FROM follow_up_response r
+                  JOIN follow_up_plan p ON p.id = r.follow_up_id
+                 WHERE p.subject_id = ?
+                   AND r.appointment_revision = p.appointment_revision
+                """,
+                rs -> {
+                    responses.put(rs.getLong("follow_up_id"), rs.getString("response_status"));
+                },
+                subjectId);
         for (FollowUpPlan plan : followUpRepository.findBySubjectIdOrderByScheduledAtAscIdAsc(subjectId)) {
             if (plan.getScheduledAt() == null) {
                 continue;
@@ -178,7 +226,7 @@ public class PatientTimelineService {
                     plan.getScheduledAt(),
                     "复诊安排",
                     detail.toString(),
-                    followUpStatusText(plan, now),
+                    followUpStatusText(plan, now, responses.get(plan.getId())),
                     List.of()));
         }
         return events;
@@ -209,7 +257,19 @@ public class PatientTimelineService {
         };
     }
 
-    private static String followUpStatusText(FollowUpPlan plan, Instant now) {
+    static String followUpStatusText(FollowUpPlan plan, Instant now, String response) {
+        if ("CONFIRMED".equals(response)) {
+            return "已确认";
+        }
+        if ("RESCHEDULE_REQUESTED".equals(response)) {
+            return "改期待医院处理";
+        }
+        if ("CANCELLED".equals(response)) {
+            return "已取消";
+        }
+        if ("RESCHEDULE_DECLINED".equals(response)) {
+            return "医院未同意改期，按原安排";
+        }
         return switch (plan.getStatus()) {
             case COMPLETED -> "已完成";
             case CANCELLED -> "已取消";

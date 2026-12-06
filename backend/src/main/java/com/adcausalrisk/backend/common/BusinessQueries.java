@@ -26,11 +26,37 @@ public class BusinessQueries {
         if (!user.roleCodes().contains("PATIENT") && (raw || !user.roleCodes().contains("ADMIN"))) {
             String nonCare = "NOT EXISTS (SELECT 1 FROM subject care WHERE care.id=" + subjectColumn
                     + " AND care.data_version LIKE 'care-%')";
-            careBoundary = user.roleCodes().contains("DOCTOR")
-                    ? " AND (" + nonCare + " OR EXISTS (SELECT 1 FROM subject_permission care_grant WHERE care_grant.subject_id="
-                        + subjectColumn + " AND care_grant.user_id=" + user.userId()
-                        + " AND care_grant.permission_type IN ('VIEW','MANAGE')))"
-                    : " AND " + nonCare;
+            StringBuilder careAccess = new StringBuilder(nonCare);
+            if (user.roleCodes().contains("DOCTOR")) {
+                careAccess.append(" OR EXISTS (SELECT 1 FROM subject_permission care_grant WHERE care_grant.subject_id=")
+                        .append(subjectColumn)
+                        .append(" AND care_grant.user_id=")
+                        .append(user.userId())
+                        .append(" AND care_grant.permission_type IN ('VIEW','MANAGE'))");
+            }
+            if (!raw && user.roleCodes().contains("RESEARCHER")) {
+                // A CARE record is visible to the researcher only through the exact validation
+                // grant an administrator approved. This is object-level, not role-wide, access.
+                // Raw care lists (assessments/QC/follow-ups) stay clinician-only; the grant opens
+                // the archive identity and its frozen snapshots, not the clinical record itself.
+                careAccess.append(" OR EXISTS (SELECT 1 FROM validation_cohort_enrollment vge")
+                        .append(" JOIN research_project vp ON vp.project_code=vge.project_code")
+                        .append(" JOIN research_project_member vm ON vm.project_code=vge.project_code")
+                        .append(" AND vm.user_id=vge.researcher_id AND vm.active=TRUE")
+                        .append(" JOIN patient_consent_record vc ON vc.subject_id=vge.subject_id AND vc.research_use=TRUE")
+                        .append(" AND vc.id=(SELECT latest.id FROM patient_consent_record latest")
+                        .append(" WHERE latest.subject_id=vge.subject_id")
+                        .append(" ORDER BY latest.recorded_at DESC, latest.id DESC LIMIT 1)")
+                        .append(" WHERE vge.subject_id=")
+                        .append(subjectColumn)
+                        .append(" AND vge.researcher_id=")
+                        .append(user.userId())
+                        .append(" AND vge.review_status='APPROVED'")
+                        .append(" AND vp.status='ACTIVE'")
+                        .append(" AND vp.approval_expires_at IS NOT NULL")
+                        .append(" AND vp.approval_expires_at >= CURRENT_DATE)");
+            }
+            careBoundary = " AND (" + careAccess + ")";
         }
         if (raw && policy.hasFullRawScoreVisibility(user) || !raw && policy.hasFullVisibility(user))
             return "1=1" + careBoundary;
@@ -160,7 +186,7 @@ public class BusinessQueries {
         switch (kind) {
             case "subjects" -> {
                 from = "subject s";
-                select = "s.*";
+                select = "s.id,s.subject_code,s.alias,s.status,s.data_version,s.created_at";
                 id = "s.id";
                 date = "s.created_at";
                 where = scope(id, user, false);
@@ -276,8 +302,13 @@ public class BusinessQueries {
                     default -> null;
                 };
         if (statusColumn != null && !text(filter, "status").isEmpty()) {
-            where += " AND " + statusColumn + "=?";
-            args.add(text(filter, "status"));
+            String status = text(filter, "status");
+            if (kind.equals("quality") && "ISSUES".equalsIgnoreCase(status)) {
+                where += " AND " + statusColumn + " IN ('WARN','BLOCKED')";
+            } else {
+                where += " AND " + statusColumn + "=?";
+                args.add(status);
+            }
         }
         if (kind.equals("assessments"))
             for (String key : List.of("reviewStatus", "riskLevel"))

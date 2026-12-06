@@ -34,3 +34,100 @@ class CohortValidationTests(unittest.TestCase):
             with self.subTest(probability=probability):
                 with self.assertRaisesRegex(ValueError, "INVALID_VALIDATION_ROW"):
                     evaluate(cases("AD", probability, 5))
+
+    def test_extended_metrics_are_bounded_and_reproducible(self):
+        rows = []
+        for probability in (0.05, 0.25, 0.45, 0.65):
+            for outcome in ("AD", "OTHER_DEMENTIA"):
+                for index in range(5):
+                    rows.append({
+                        "outcome": outcome,
+                        "probability": probability,
+                        "ageYears": 60 + index,
+                        "sex": "OTHER" if probability == 0.65 and outcome == "AD" and index < 2
+                        else ("F" if index % 2 else "M"),
+                        "mmse": 20 + index,
+                    })
+        first = evaluate(rows)
+        second = evaluate(rows)
+        self.assertEqual(first["status"], "COMPLETED")
+        extensions = first["metrics"]["extensions"]
+        self.assertEqual(extensions["schemaVersion"], "cohort-validation-extensions-v1")
+        self.assertEqual(extensions["bootstrap"]["samples"], 1000)
+        self.assertEqual(extensions["bootstrap"]["seed"], 20261203)
+        self.assertEqual(first["metrics"]["extensions"]["bootstrap"],
+                         second["metrics"]["extensions"]["bootstrap"])
+        self.assertEqual(len(extensions["decisionCurve"]["model"]), 8)
+        self.assertTrue(extensions["calibrationBins"][0]["suppressed"] is False)
+        self.assertEqual(extensions["subgroups"]["sex"]["OTHER"]["message"], "样本量不足")
+        self.assertTrue(extensions["subgroups"]["sex"]["OTHER"]["suppressed"])
+        self.assertNotIn("ageYears", str(extensions))
+
+    def test_dca_suppresses_whole_curve_when_one_threshold_cell_is_small(self):
+        rows = (cases("AD", 0.35, 2) + cases("AD", 0.22, 3)
+                + cases("AD", 0.1, 5) + cases("OTHER_DEMENTIA", 0.1, 5))
+        dca = evaluate(rows)["metrics"]["extensions"]["decisionCurve"]
+        self.assertTrue(dca["jointlySuppressed"])
+        self.assertEqual(dca["suppressionRule"],
+                         "SUPPRESS_ANY_SELECTED_CELL_BELOW_FIVE_OR_ADJACENT_DIFFERENCE_BELOW_FIVE_OR_OUTCOME_CELL_BELOW_FIVE_OR_ADJACENT_OUTCOME_DIFFERENCE_BELOW_FIVE")
+        self.assertTrue(all(point["suppressed"] for point in dca["model"]))
+        self.assertTrue(all(point["netBenefit"] is None for point in dca["model"]))
+
+    def test_dca_suppresses_a_small_adjacent_difference_even_when_cells_are_large(self):
+        rows = ([{"outcome": "AD", "probability": 0.15}] * 10
+                + [{"outcome": "OTHER_DEMENTIA", "probability": 0.15}] * 10
+                + [{"outcome": "AD", "probability": 0.07}] * 1
+                + [{"outcome": "OTHER_DEMENTIA", "probability": 0.01}] * 9)
+        dca = evaluate(rows)["metrics"]["extensions"]["decisionCurve"]
+        self.assertTrue(dca["jointlySuppressed"])
+        self.assertTrue(all(point["suppressed"] for point in dca["model"]))
+
+    def test_dca_suppresses_an_outcome_cell_below_five_even_when_selected_total_is_five(self):
+        rows = ([{"outcome": "AD", "probability": 0.15}] * 4
+                + [{"outcome": "OTHER_DEMENTIA", "probability": 0.15}] * 1
+                + [{"outcome": "AD", "probability": 0.01}] * 1
+                + [{"outcome": "OTHER_DEMENTIA", "probability": 0.01}] * 5)
+        dca = evaluate(rows)["metrics"]["extensions"]["decisionCurve"]
+        self.assertTrue(dca["jointlySuppressed"])
+        self.assertTrue(all(point["suppressed"] for point in dca["model"]))
+        self.assertTrue(all(point["netBenefit"] is None for point in dca["model"]))
+
+    def test_dca_suppresses_an_unknown_outcome_cell_even_when_selected_total_is_large(self):
+        rows = ([{"outcome": "AD", "probability": 0.15}] * 6
+                + [{"outcome": "OTHER_DEMENTIA", "probability": 0.15}] * 5
+                + [{"outcome": "UNKNOWN", "probability": 0.15}] * 1
+                + [{"outcome": "UNKNOWN", "probability": 0.01}] * 5)
+        dca = evaluate(rows)["metrics"]["extensions"]["decisionCurve"]
+        self.assertTrue(dca["jointlySuppressed"])
+        self.assertTrue(all(point["suppressed"] for point in dca["model"]))
+        self.assertTrue(all(point["netBenefit"] is None for point in dca["model"]))
+
+    def test_dca_suppresses_an_adjacent_outcome_difference_below_five(self):
+        # At 0.15 the selected cell is 5 AD / 5 non-AD; at 0.10 it is 6 AD / 9
+        # non-AD. Both thresholds look safe alone, but their difference exposes
+        # 1 AD / 4 non-AD.
+        rows = ([{"outcome": "AD", "probability": 0.15}] * 5
+                + [{"outcome": "OTHER_DEMENTIA", "probability": 0.15}] * 5
+                + [{"outcome": "AD", "probability": 0.11}] * 1
+                + [{"outcome": "OTHER_DEMENTIA", "probability": 0.11}] * 4
+                + [{"outcome": "OTHER_DEMENTIA", "probability": 0.01}] * 10)
+        dca = evaluate(rows)["metrics"]["extensions"]["decisionCurve"]
+        self.assertTrue(dca["jointlySuppressed"])
+        self.assertTrue(all(point["suppressed"] for point in dca["model"]))
+        self.assertTrue(all(point["netBenefit"] is None for point in dca["model"]))
+
+    def test_missing_outcome_sensitivity_uses_attainable_scenarios(self):
+        rows = (cases("AD", 0.05, 5) + cases("OTHER_DEMENTIA", 0.05, 5)
+                + cases("UNKNOWN", 0.05, 5))
+        missing = evaluate(rows)["metrics"]["extensions"]["missingOutcomeSensitivity"]
+        self.assertEqual(missing["unknownCases"], 5)
+        self.assertEqual(missing["scenarios"]["unknownAsEvent"]["status"], "COMPLETED")
+        self.assertEqual(missing["scenarios"]["unknownAsNonEvent"]["status"], "COMPLETED")
+        self.assertGreater(missing["scenarios"]["unknownAsEvent"]["metrics"]["observedRate"], 0.5)
+
+    def test_optional_covariates_are_validated(self):
+        for patch in ({"ageYears": 121}, {"mmse": 31}, {"sex": "x" * 21}):
+            with self.subTest(patch=patch):
+                row = {"outcome": "AD", "probability": 0.05, **patch}
+                with self.assertRaisesRegex(ValueError, "INVALID_VALIDATION_ROW"):
+                    evaluate([row] * 5)

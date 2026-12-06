@@ -107,6 +107,7 @@ class ResearchTableAssessmentTest {
         jdbc.update("DELETE FROM idempotency_record WHERE operation='RESEARCH_TABLE_ASSESSMENT'");
         jdbc.update("DELETE FROM patient_research_publication");
         jdbc.update("DELETE FROM research_table_task");
+        jdbc.update("DELETE FROM validation_case_prediction");
         jdbc.update("DELETE FROM research_table_snapshot");
     }
 

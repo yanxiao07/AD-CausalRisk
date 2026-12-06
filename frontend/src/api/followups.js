@@ -66,3 +66,13 @@ export function updateFollowUp(followUpId, patch) {
 export function declineReschedule(followUpId, appointmentRevision) {
   return request.post(`/follow-ups/${followUpId}/decline-reschedule`, { appointmentRevision })
 }
+
+/**
+ * POST /api/follow-ups/batch
+ * 最多 50 条，Idempotency-Key 由医生端生成；返回逐条成功/失败结果。
+ */
+export function createFollowUpBatch(items, idempotencyKey) {
+  return request.post('/follow-ups/batch', { items }, {
+    headers: { 'Idempotency-Key': idempotencyKey }
+  })
+}

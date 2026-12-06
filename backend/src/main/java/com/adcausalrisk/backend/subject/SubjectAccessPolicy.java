@@ -88,6 +88,10 @@ public class SubjectAccessPolicy {
     /**
      * Whether the given principal bypasses {@code subject_permission} and may see every subject in
      * the table.
+     *
+     * <p>This is not the complete CARE boundary. CARE archives still require the doctor permission
+     * or validation grant checks in {@link #canView}; SQL callers apply that boundary separately
+     * through {@code BusinessQueries.scope}.
      */
     public boolean hasFullVisibility(AppUserPrincipal principal) {
         if (principal.roleCodes().contains("PATIENT")) return false;
@@ -103,12 +107,18 @@ public class SubjectAccessPolicy {
      * PATIENT} the method returns true only when {@code subject_permission} contains at least one
      * row pairing the subject with the principal's userId.
      *
+     * <p>A CARE archive is deliberately narrower: {@code ADMIN}, a doctor holding {@code VIEW} or
+     * {@code MANAGE}, or a researcher with an administrator-approved validation grant for this
+     * exact subject may view it. The grant is object-level and never a role-wide CARE shortcut.
+     *
      * <p>Returns {@code false} (not an exception) when denied - the caller is responsible for
      * translating that into an {@code ACCESS_DENIED} (403) response.
      */
     public boolean canView(AppUserPrincipal principal, Long subjectId) {
         if (isCareArchive(subjectId) && !principal.roleCodes().contains("PATIENT")) {
-            return principal.roleCodes().contains("ADMIN") || canReadCareArchive(principal, subjectId);
+            return principal.roleCodes().contains("ADMIN")
+                    || canReadCareArchive(principal, subjectId)
+                    || hasApprovedResearchGrant(principal, subjectId);
         }
         if (hasFullVisibility(principal)) {
             return true;
@@ -157,12 +167,16 @@ public class SubjectAccessPolicy {
      * subject:
      *
      * <ul>
-     *   <li>{@code ADMIN} / {@code RESEARCHER}: always allowed.
+     *   <li>{@code ADMIN} / {@code RESEARCHER}: always allowed for non-CARE records.
      *   <li>{@code DOCTOR}: allowed only when the doctor holds {@code VIEW} or {@code MANAGE} on
      *       this subject. A doctor holding only {@code SUMMARY_READ} is refused, which is the
      *       privilege-escalation this method exists to prevent.
      *   <li>{@code PATIENT}: refused, always.
      * </ul>
+     *
+     * <p>A CARE archive is read only by {@code ADMIN} or a doctor with {@code VIEW}/{@code MANAGE}.
+     * A researcher's validation grant opens the archive identity and its frozen snapshots, not the
+     * raw clinical scores; see {@link #canView} for that separate, object-level permission.
      *
      * <p>{@code PATIENT} is checked <b>first</b> and wins over every other role: an account that
      * carries PATIENT alongside RESEARCHER or ADMIN still receives no raw scale scores. Every other
@@ -198,6 +212,19 @@ public class SubjectAccessPolicy {
         return principal.roleCodes().contains("DOCTOR")
                 && permissionRepository.findPermissionTypes(subjectId, principal.userId()).stream()
                     .anyMatch(RAW_SCORE_PERMISSION_TYPES::contains);
+    }
+
+    /**
+     * A validation grant is object-level access, not role-wide access. It is deliberately limited to
+     * the one CARE archive the doctor handed off and the administrator approved; it must not become
+     * a shortcut to every care record. Project approval expiry and the patient's current research
+     * consent are checked in the same query, so withdrawing either closes the door immediately.
+     */
+    private boolean hasApprovedResearchGrant(AppUserPrincipal principal, Long subjectId) {
+        return principal.roleCodes().contains("RESEARCHER")
+                && permissionRepository.countApprovedResearchGrants(
+                                subjectId, principal.userId())
+                        > 0;
     }
 
     /**

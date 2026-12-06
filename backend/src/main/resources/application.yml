@@ -34,6 +34,22 @@ spring:
       max-file-size: 16MB
       max-request-size: 32MB
 
+# Container/load-balancer probes. Only health is exposed and it is permitAll in SecurityConfig;
+# do not add env/metrics here unless the management port is isolated from the public network.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+  health:
+    db:
+      enabled: true
+
 server:
   port: 8080
   servlet:

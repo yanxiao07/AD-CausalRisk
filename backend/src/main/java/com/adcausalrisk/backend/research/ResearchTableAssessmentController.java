@@ -237,10 +237,11 @@ public class ResearchTableAssessmentController {
                                @RequestParam(defaultValue = "20") int pageSize,
                                @RequestParam(required = false) String dataScope,
                                @RequestParam(required = false) Long subjectId,
+                               @RequestParam(required = false) String publication,
                                Authentication auth) {
         if (subjectId != null && subjectId <= 0) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         return Envelope.success(service.reports(status, page, pageSize,
-                reportDataScope(dataScope), subjectId, (AppUserPrincipal) auth.getPrincipal()));
+                reportDataScope(dataScope), subjectId, publication, (AppUserPrincipal) auth.getPrincipal()));
     }
 
     @GetMapping("/reviews")
@@ -267,7 +268,7 @@ public class ResearchTableAssessmentController {
                 (AppUserPrincipal) auth.getPrincipal()));
     }
 
-    record PublicationRequest(String message) {}
+    record PublicationRequest(String templateCode, String message) {}
 
     @GetMapping("/{id}/patient-publication")
     public Envelope<?> patientPublication(@PathVariable long id, Authentication auth) {
@@ -276,7 +277,8 @@ public class ResearchTableAssessmentController {
 
     @PutMapping("/{id}/patient-publication")
     public Envelope<?> publishToPatient(@PathVariable long id, @RequestBody PublicationRequest request, Authentication auth) {
-        return Envelope.success(service.changePublication(id, request.message(), true, (AppUserPrincipal) auth.getPrincipal()));
+        return Envelope.success(service.changePublication(id, request.templateCode(), request.message(), true,
+                (AppUserPrincipal) auth.getPrincipal()));
     }
 
     @DeleteMapping("/{id}/patient-publication")

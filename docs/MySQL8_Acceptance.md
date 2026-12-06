@@ -1,6 +1,69 @@
 # MySQL 8 专用测试库验收
 
-本页服务历史需求 V3.2 的数据库和历史恢复验收。仓库以 MySQL 8 为目标，默认 CI 使用 H2。下列步骤只面向专用 MySQL 8 测试实例和公开构造数据；**V1–V22 fresh 迁移、V12→V22 升级、备份恢复与租约恢复演练均已在隔离实例执行**。生产部署、真实评估中途杀进程与生产备份策略仍未验收。不要使用现有业务库或将测试库地址提交进 Git。
+本页服务历史需求 V3.2 的数据库和历史恢复验收。仓库以 MySQL 8 为目标，默认 CI 使用 H2。下列步骤只面向专用 MySQL 8 测试实例和公开构造数据；**V1–V51 fresh、V49→V51 升级、备份恢复与租约恢复演练均已在隔离实例执行**。V50/V51 的独立观察项与性别字段已完成目标 MySQL 8 复验；生产部署、真实评估中途杀进程与生产备份策略仍未验收。不要使用现有业务库或将测试库地址提交进 Git。
+
+**V42 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V42 fresh** 与 **V41→V42 升级**；`validation_case_prediction` 的主键、`(subject_id,artifact_sha256,snapshot_id)` 唯一约束、subject/snapshot 外键、索引与 Hibernate `validate` 均通过。
+
+**V45–V51 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V51 fresh** 与 **V49→V51 升级**；患者主索引、站内通知、审计 payload、特征/观察项版本列、批量随访表、独立观察项表与 `subject.sex` 的唯一约束、外键、索引及 Hibernate `validate` 均通过。
+
+**V43/V44 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V44 fresh** 与 **V42→V44 升级**；`validation_cohort_enrollment.workflow_status`、`validation_workflow_event` 的主键、外键、索引、CHECK 与 Hibernate `validate` 均通过。生产部署、真实进程中断演练仍待补做。
+
+**V41 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V41 fresh** 与 **V40→V41 升级**；`research_cohort_version` / `research_cohort_case` 的主键、外键、唯一约束、`validation_follow_up` 的失访列与 Hibernate `validate` 均通过。上线前仍需按生产参数复跑部署与备份恢复。
+
+## V44 增量（2026-12-04）
+
+- 隔离实例：MySQL **8.0.46**，独立临时 datadir，端口 13312；未连接现有 MySQL80 服务或业务库。
+- Fresh：`adcr_v44_fresh` 启动当前 jar，Flyway 成功应用 **V1–V44**（44 migrations），`flyway_schema_history` 到 v44、全部 success，Hibernate `validate` 通过并记录 `Started BackendApplication`。
+- Upgrade：`adcr_v44_upgrade` 先以 `SPRING_FLYWAY_TARGET=42`、`SPRING_JPA_HIBERNATE_DDL_AUTO=none` 到 V42；再正常启动，仅应用 **V43/V44** 两个迁移，v44 `validate` 通过并启动成功。
+- Schema 核对：`validation_workflow_event(id,enrollment_id,from_status,to_status,action,actor_id,comment,next_role,created_at)` 主键、enrollment/actor 外键、状态 CHECK、enrollment/next_role 索引均存在；`validation_cohort_enrollment.workflow_status` 存在。
+- 范围限制：V44 的 fresh/upgrade 已验收；V44 之后的备份恢复、生产部署与真实进程中断演练仍未执行。
+
+## V42 增量（2026-12-03）
+
+- 隔离实例：MySQL **8.0.46**，独立临时 datadir，端口 13312；未连接现有 MySQL80 服务或业务库。
+- Fresh：`adcr_v42_fresh` 启动当前 jar，Flyway 成功应用 **V1–V42**（42 migrations），`flyway_schema_history` 到 v42、全部 success，Hibernate `validate` 通过并记录 `Started BackendApplication`。
+- Upgrade：`adcr_v42_upgrade` 先以 `SPRING_FLYWAY_TARGET=41`、`SPRING_JPA_HIBERNATE_DDL_AUTO=none` 到 V41；再正常启动，仅应用 **V42**，v42 `validate` 通过并启动成功。
+- Schema 核对：`validation_case_prediction` 的 `id` 自增主键、`(subject_id,artifact_sha256,snapshot_id)` 唯一键 `uq_validation_prediction_source`、subject/snapshot 外键、`(subject_id,artifact_sha256,created_at)` 索引均存在；`risk` 为 `decimal(6,5)`，`input_sha256`/`artifact_sha256` 为 `char(64)`，`created_at` 为 `timestamp(6)`。
+- 范围限制：V42 的 fresh/upgrade 已验收；V42 之后的备份恢复、生产部署与真实进程中断演练仍未执行。
+
+## V41 增量（2026-12-03）
+
+- 隔离实例：MySQL **8.0.46**，独立临时 datadir，端口 13311；未连接现有 MySQL80 服务或业务库。
+- Fresh：`adcr_v41_fresh` 启动当前 jar，Flyway 成功应用 **V1–V41**，`flyway_schema_history` 到 v41、全部 success，Hibernate `validate` 通过并记录 `Started BackendApplication`。
+- Upgrade：`adcr_v41_upgrade` 先以 `SPRING_FLYWAY_TARGET=39`、`SPRING_JPA_HIBERNATE_DDL_AUTO=none` 到 V39；再正常启动，应用 **V40/V41**，v41 `validate` 通过并启动成功。
+- Schema 核对：`research_cohort_version` 的 `id` 主键、`(project_code,version_no)` 唯一约束、项目/用户外键与状态 CHECK；`research_cohort_case` 的复合主键、`(cohort_version_id,case_code)` 唯一约束、版本/受试者外键；`validation_follow_up.loss_reason/last_confirmed_date` 均存在。
+- 范围限制：V41 的 fresh/upgrade 已验收；V41 之后的备份恢复、生产部署与真实进程中断演练仍未执行。
+
+**V40 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V40 fresh** 与 **V39→V40 升级**；`validation_grant_batch` 主键、`(created_by,idempotency_key)` 唯一约束、项目/创建人外键和 Hibernate `validate` 均通过。上线前仍需按生产参数复跑部署与备份恢复。
+
+## V40 增量（2026-12-03）
+
+- 隔离实例：MySQL **8.0.46**，独立临时 datadir，端口 13310；未连接现有 MySQL80 服务或业务库。
+- Fresh：`adcr_v40_fresh` 启动当前 jar，Flyway 成功应用 **V1–V40**，`flyway_schema_history` 到 v40、全部 success，Hibernate `validate` 通过并记录 `Started BackendApplication`。
+- Upgrade：`adcr_v40_upgrade` 先以 `SPRING_FLYWAY_TARGET=39`、`SPRING_JPA_HIBERNATE_DDL_AUTO=none` 到 V39；再正常启动，仅应用 **V40**，v40 `validate` 通过并启动成功。
+- Schema 核对：`validation_grant_batch` 的 `id` 主键、唯一键 `(created_by,idempotency_key)`、项目/创建人外键以及项目+时间索引均存在；Flyway 成功记录 40 条迁移。
+- 范围限制：V40 的 fresh/upgrade 已验收；V40 之后的备份恢复、生产部署与真实进程中断演练仍未执行。
+
+**V39 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V39 fresh** 与 **V38→V39 升级**；`patient_conclusion_template`、`patient_research_publication.template_code`、模板种子与 Hibernate `validate` 均通过。上线前仍需按生产参数复跑部署与备份恢复。
+
+## V39 增量（2026-12-03）
+
+- 隔离实例：MySQL **8.0.46**，独立临时 datadir，端口 13309；未连接现有 MySQL80 服务或业务库。
+- Fresh：`adcr_v39_fresh` 启动当前 jar，Flyway 成功应用 **V1–V39**，`flyway_schema_history` 到 v39、全部 success，Hibernate `validate` 通过并记录 `Started BackendApplication`。
+- Upgrade：`adcr_v39_upgrade` 先以 `SPRING_FLYWAY_TARGET=38`、`SPRING_JPA_HIBERNATE_DDL_AUTO=none` 到 V38；再正常启动，仅应用 **V39**，v39 `validate` 通过并启动成功。
+- Schema 核对：`patient_conclusion_template(code,name,content,sort_order,active,created_at,updated_at)` 与 4 个标准模板种子存在；`patient_research_publication.template_code varchar(50) NULL` 存在。
+- 范围限制：V39 的 fresh/upgrade 已验收；V39 之后的备份恢复、生产部署与真实进程中断演练仍未执行。
+
+**V38 状态**：已在隔离 MySQL 8.0.46 完成 **V1–V38 fresh** 与 **V37→V38 升级**；V38 的 `research_project`/`research_project_member`、旧 enrollment 回填、新增列/约束与 Hibernate `validate` 均通过。上线前仍需按生产参数复跑部署与备份恢复。
+
+## V38 增量（2026-12-03）
+
+- 隔离实例：MySQL **8.0.46**，独立临时 datadir，端口 13308；未连接现有 MySQL80 服务或业务库。
+- Fresh：`adcr_v38_fresh` 启动当前 jar，Flyway 成功应用 **V1–V38**，`flyway_schema_history` 到 v38、全部 success，Hibernate `validate` 通过并记录 `Started BackendApplication`。
+- Upgrade：`adcr_v38_upgrade` 先以 `SPRING_FLYWAY_TARGET=37`、`SPRING_JPA_HIBERNATE_DDL_AUTO=none` 到 V37；插入旧 subject/enrollment 后正常启动，仅应用 **V38**，v38 `validate` 通过并启动成功。
+- 回填核对：旧 enrollment 的 `project_code` 生成 `LEGACY-V38`、`status=REVIEW_REQUIRED` 项目；原 researcher 生成 active `RESEARCHER` 成员；原 enrollment 保持 `review_status=REVIEW_REQUIRED`，`consent_record_id` 为空，未自动转 APPROVED。
+- Schema 核对：`research_project`、`research_project_member` 及其 CHECK/FK/主键存在；`validation_cohort_enrollment` 存在 `review_status/reviewed_by/reviewed_at/review_note/consent_record_id` 与 `idx_validation_enrollment_review`。
+- 范围限制：V38 的 fresh/upgrade 已验收；V38 之后的备份恢复、生产部署与真实进程中断演练仍未执行。
 
 ## 近期增量（2026-11-20）
 

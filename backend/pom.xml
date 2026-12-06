@@ -39,6 +39,12 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-web</artifactId>
     </dependency>
+    <!-- Container and load-balancer health probes. Only health/info are exposed; see
+         application.yml and the permitAll matcher in SecurityConfig. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
     <!-- Method-level auditing (@AuditLog -> AuditLogAspect) needs the AOP starter; without it the
          aspect is silently not created and audited operations leave no trail. -->
     <dependency>

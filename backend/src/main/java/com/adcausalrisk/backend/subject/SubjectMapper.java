@@ -42,6 +42,7 @@ public final class SubjectMapper {
                 subject.getAlias(),
                 subject.getStatus().name(),
                 subject.getDataVersion(),
+                subject.getSex(),
                 subject.getCreatedAt());
     }
 
@@ -89,6 +90,7 @@ public final class SubjectMapper {
         Status status = request.status() == null || request.status().isBlank()
                 ? Status.ACTIVE
                 : Status.valueOf(request.status().toUpperCase());
-        return new Subject(request.subjectCode(), request.alias(), status, dataVersion, createdAt);
+        return new Subject(request.subjectCode(), request.alias(), status, dataVersion,
+                request.sex() == null || request.sex().isBlank() ? null : request.sex(), createdAt);
     }
 }

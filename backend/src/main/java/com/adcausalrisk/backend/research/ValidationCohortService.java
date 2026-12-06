@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.security.MessageDigest;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -27,51 +28,105 @@ class ValidationCohortService {
     private static final List<String> INPUTS = List.of("age_years", "education_years", "mmse", "cdr_sb",
             "cdr_global", "adas__total13", "faq__faqtotal");
     private static final Set<String> OUTCOMES = Set.of("AD", "OTHER_DEMENTIA", "NO_EVENT", "UNKNOWN");
+    private static final Set<String> LOSS_REASONS = Set.of("LOST_TO_FOLLOW_UP", "WITHDREW",
+            "REFUSED", "TRANSFERRED", "DECEASED", "OTHER");
 
     /**
-     * 患者在最新一次表态中撤回「科研使用」后，这个档案不再出现在研究侧的队列与报告里。
-     * 只认最新一行：重新授权后立刻恢复，历史行不会被当成当前状态。没有记录时视为未表态，
-     * 沿用医院既有的伦理与书面授权流程。
-     *
-     * <p>拆成「条件」和「取反」两份常量，是为了让读取侧（{@link #COHORT}）与保存侧
-     * （{@link #requireResearchUseStillGranted}）用同一段 SQL 判断，不会出现一边过滤、一边放行。
+     * The single read-side authorization predicate. Every report/export/read path uses it:
+     * an enrollment must be re-approved, the project must still be active with an in-date ethics
+     * approval, the researcher must still be an active member, and the patient's latest consent
+     * row must explicitly allow research use. "No consent row" is not permission.
      */
-    private static final String RESEARCH_USE_WITHDRAWN = """
-            EXISTS (
+    private static final String AUTHORIZATION_ALLOWS = """
+            AND e.review_status='APPROVED'
+            AND EXISTS (
+                SELECT 1 FROM research_project project
+                WHERE project.project_code=e.project_code
+                  AND project.status='ACTIVE'
+                  AND project.ethics_ref IS NOT NULL
+                  AND project.approval_expires_at IS NOT NULL
+                  AND project.approval_expires_at >= CURRENT_DATE
+            )
+            AND EXISTS (
+                SELECT 1 FROM research_project_member member
+                WHERE member.project_code=e.project_code
+                  AND member.user_id=e.researcher_id
+                  AND member.active=TRUE
+            )
+            AND EXISTS (
                 SELECT 1 FROM patient_consent_record consent
-                WHERE consent.subject_id=s.id AND consent.research_use=FALSE
+                WHERE consent.subject_id=s.id AND consent.research_use=TRUE
                   AND consent.id=(SELECT latest.id FROM patient_consent_record latest
                                   WHERE latest.subject_id=s.id
                                   ORDER BY latest.recorded_at DESC, latest.id DESC LIMIT 1)
             )
             """;
-    private static final String CONSENT_ALLOWS_RESEARCH = "AND NOT " + RESEARCH_USE_WITHDRAWN;
     private static final String COHORT = """
             FROM validation_cohort_enrollment e JOIN subject s ON e.subject_id=s.id
             WHERE e.researcher_id=? AND s.data_version LIKE 'care-%'
-            """ + CONSENT_ALLOWS_RESEARCH;
+            """ + AUTHORIZATION_ALLOWS;
     private static final String CASE_SOURCE = """
             FROM validation_cohort_enrollment e
             JOIN subject s ON s.id=e.subject_id
+            JOIN validation_case_prediction p ON p.subject_id=s.id
+            JOIN (
+                SELECT ranked.id
+                FROM (
+                    SELECT p2.id,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY p2.subject_id,p2.artifact_sha256
+                               ORDER BY p2.created_at DESC,p2.id DESC) AS rn
+                    FROM validation_case_prediction p2
+                    WHERE p2.risk IS NOT NULL
+                ) ranked
+                WHERE ranked.rn=1
+            ) latest ON latest.id=p.id
+            JOIN research_table_snapshot ss ON ss.id=p.snapshot_id
             LEFT JOIN validation_follow_up f ON f.subject_id=s.id
-            LEFT JOIN research_table_task t ON t.id=(
-                SELECT COALESCE(MIN(CASE WHEN first_task.status='COMPLETED' THEN first_task.id END), MIN(first_task.id))
-                FROM research_table_task first_task
-                JOIN research_table_snapshot first_snapshot ON first_snapshot.id=first_task.snapshot_id
-                WHERE first_snapshot.subject_id=s.id AND first_snapshot.doctor_handoff=TRUE)
-            LEFT JOIN research_table_snapshot ss ON ss.id=t.snapshot_id
             WHERE e.researcher_id=? AND s.data_version LIKE 'care-%'
-            """ + CONSENT_ALLOWS_RESEARCH;
+            """ + AUTHORIZATION_ALLOWS;
+    /**
+     * One row per authorized subject, using the newest prediction across artifacts.
+     * The cohort table is subject-level; artifact-specific rows are still available
+     * through {@link #projectCases} for report generation and model comparison.
+     */
+    private static final String SUBJECT_CASE_SOURCE = """
+            FROM validation_cohort_enrollment e
+            JOIN subject s ON s.id=e.subject_id
+            JOIN validation_case_prediction p ON p.subject_id=s.id
+            JOIN (
+                SELECT ranked.id
+                FROM (
+                    SELECT p2.id,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY p2.subject_id
+                               ORDER BY p2.created_at DESC,p2.id DESC) AS rn
+                    FROM validation_case_prediction p2
+                    WHERE p2.risk IS NOT NULL
+                ) ranked
+                WHERE ranked.rn=1
+            ) latest ON latest.id=p.id
+            JOIN research_table_snapshot ss ON ss.id=p.snapshot_id
+            LEFT JOIN validation_follow_up f ON f.subject_id=s.id
+            WHERE e.researcher_id=? AND s.data_version LIKE 'care-%'
+            """ + AUTHORIZATION_ALLOWS;
     private static final String CASES = """
-            SELECT e.id,e.project_code,t.status,t.result_json,ss.request_json,ss.model_json,
-                ss.input_sha256,f.outcome,f.observed_date
+            SELECT e.id,e.project_code,'COMPLETED' AS status,NULL AS result_json,
+                ss.request_json,ss.model_json,p.input_sha256,f.outcome,f.observed_date,
+                p.risk,p.clinical_use,s.sex,s.data_version
             """ + CASE_SOURCE;
+    private static final String SUBJECT_CASES = """
+            SELECT e.id,e.project_code,'COMPLETED' AS status,NULL AS result_json,
+                ss.request_json,ss.model_json,p.input_sha256,f.outcome,f.observed_date,
+                p.risk,p.clinical_use,s.sex,s.data_version
+            """ + SUBJECT_CASE_SOURCE;
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final Clock clock;
     private final AuditService audit;
     private final PatientConsentService consents;
+    private final ResearchProjectService projects;
 
     /**
      * 复核用的独立读事务。见 {@link #latestResearchUse(Long)}：报告事务可能早已建立
@@ -80,23 +135,31 @@ class ValidationCohortService {
     private final TransactionTemplate freshRead;
 
     ValidationCohortService(JdbcTemplate jdbc, ObjectMapper json, Clock clock, AuditService audit,
-                            PatientConsentService consents, PlatformTransactionManager transactions) {
+                            PatientConsentService consents, ResearchProjectService projects,
+                            PlatformTransactionManager transactions) {
         this.jdbc = jdbc;
         this.json = json;
         this.clock = clock;
         this.audit = audit;
         this.consents = consents;
+        this.projects = projects;
         this.freshRead = new TransactionTemplate(transactions);
         this.freshRead.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.freshRead.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     record Grant(String project, String subjectCode, String researcher, String authorizationRef) {}
-    record FollowUp(String outcome, LocalDate observedDate, String sourceRef) {}
+    record FollowUp(String outcome, LocalDate observedDate, String sourceRef,
+                    String lossReason, LocalDate lastConfirmedDate) {
+        FollowUp(String outcome, LocalDate observedDate, String sourceRef) {
+            this(outcome, observedDate, sourceRef, null, null);
+        }
+    }
     record Case(String caseCode, String project, String predictionStatus, LocalDate indexDate,
                 LocalDate horizonDate, BigDecimal adRisk, String model, String artifactSha256,
                 Boolean clinicalUse, String inputSha256, Map<String, BigDecimal> inputs,
-                LocalDate observedDate, String outcome24m) {}
+                LocalDate observedDate, String outcome24m, String sex, String dataVersion,
+                String clinicalInputSha256) {}
     record ScopeOption(String project, String artifactSha256, String model) {}
     private record Target(String project, long subjectId, long researcherId) {}
 
@@ -104,23 +167,37 @@ class ValidationCohortService {
     public PageResult<Case> cohort(AppUserPrincipal actor, int page) {
         requireRole(actor, "RESEARCHER");
         if (page < 1) throw invalid("页码须为正整数");
-        long total = jdbc.queryForObject("SELECT COUNT(*) " + COHORT, Long.class, actor.userId());
-        var cases = jdbc.query(CASES + """
+        long total = jdbc.queryForObject("SELECT COUNT(*) FROM (" + SUBJECT_CASES + ") counted",
+                Long.class, actor.userId());
+        var cases = jdbc.query(SUBJECT_CASES + """
                 ORDER BY e.project_code,e.granted_at,e.id LIMIT ? OFFSET ?
                 """, this::projectCase, actor.userId(), PAGE_SIZE, (long) (page - 1) * PAGE_SIZE);
         return new PageResult<>(cases, page, PAGE_SIZE, total);
     }
 
+    /**
+     * Artifact-specific rows for report generation. A subject can legitimately have
+     * one row per model artifact here; the cohort UI must not use this method directly.
+     */
     List<Case> projectCases(AppUserPrincipal actor, String project, int limit) {
         requireRole(actor, "RESEARCHER");
         return jdbc.query(CASES + " AND e.project_code=? ORDER BY e.id LIMIT ?",
                 this::projectCase, actor.userId(), project, limit);
     }
 
+    /**
+     * One row per subject for cohort construction and completeness calculations.
+     */
+    List<Case> projectSubjects(AppUserPrincipal actor, String project, int limit) {
+        requireRole(actor, "RESEARCHER");
+        return jdbc.query(SUBJECT_CASES + " AND e.project_code=? ORDER BY e.id LIMIT ?",
+                this::projectCase, actor.userId(), project, limit);
+    }
+
     public List<ScopeOption> scopes(AppUserPrincipal actor) {
         requireRole(actor, "RESEARCHER");
         return jdbc.query("SELECT DISTINCT e.project_code,ss.model_json " + CASE_SOURCE
-                        + " AND t.status='COMPLETED' ORDER BY e.project_code",
+                        + " ORDER BY e.project_code",
                 (row, i) -> {
                     JsonNode model = node(row.getString("model_json"));
                     return new ScopeOption(row.getString("project_code"), model.path("artifactSha256").asText(),
@@ -141,10 +218,9 @@ class ValidationCohortService {
 
     Set<String> lockProjectGrants(AppUserPrincipal actor, String project) {
         requireRole(actor, "RESEARCHER");
-        return new HashSet<>(jdbc.queryForList("""
-                SELECT id FROM validation_cohort_enrollment
-                WHERE researcher_id=? AND project_code=? ORDER BY id FOR UPDATE
-                """, String.class, actor.userId(), project));
+        return new HashSet<>(jdbc.queryForList("SELECT e.id " + COHORT
+                + " AND e.project_code=? ORDER BY e.id FOR UPDATE",
+                String.class, actor.userId(), project));
     }
 
     /**
@@ -168,13 +244,13 @@ class ValidationCohortService {
         List<Long> withdrawn = freshRead.execute(status -> {
             List<Long> hit = new ArrayList<>();
             for (Long subjectId : subjectIds) {
-                if (Boolean.FALSE.equals(latestResearchUse(subjectId))) hit.add(subjectId);
+                if (!Boolean.TRUE.equals(latestResearchUse(subjectId))) hit.add(subjectId);
             }
             return hit;
         });
         if (withdrawn != null && !withdrawn.isEmpty()) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED,
-                    "患者已撤回科研使用授权，不能保存包含该档案的验证报告");
+                    "患者没有明确科研使用授权或已撤回科研使用授权，不能保存包含该档案的验证报告");
         }
     }
 
@@ -188,7 +264,7 @@ class ValidationCohortService {
      * <p>读完之后也不会再有撤回插进来：调用方已经持有这些档案的 {@code subject} 行锁，
      * 而撤回路径（{@link PatientConsentService#saveConsent}）写表态前必须先拿同一行锁。
      *
-     * <p>判断口径与 {@link #RESEARCH_USE_WITHDRAWN} 一致：只看最新一行，未表态（查不到行）放行。
+     * <p>判断口径与 {@link #AUTHORIZATION_ALLOWS} 一致：只看最新一行，未表态（查不到行）不放行。
      */
     private Boolean latestResearchUse(Long subjectId) {
         List<Boolean> rows = jdbc.queryForList("""
@@ -218,7 +294,10 @@ class ValidationCohortService {
     public void grant(AppUserPrincipal actor, Grant request) {
         requireRole(actor, "ADMIN");
         var target = target(request, true);
-        requireResearchUse(target.subjectId(), "新增验证队列授权");
+        var eligibility = projects.eligibility(target.project(), target.subjectId(), target.researcherId());
+        if (!eligibility.eligible()) {
+            throw invalid("不能登记该验证授权：" + eligibility.reason());
+        }
         String reference = required(request.authorizationRef(), 150);
         var existing = jdbc.queryForList("""
                 SELECT id FROM validation_cohort_enrollment WHERE project_code=? AND subject_id=? AND researcher_id=?
@@ -226,14 +305,19 @@ class ValidationCohortService {
         if (existing.isEmpty()) {
             jdbc.update("""
                     INSERT INTO validation_cohort_enrollment
-                        (id,project_code,subject_id,researcher_id,authorization_ref,granted_by,granted_at)
-                    VALUES (?,?,?,?,?,?,?)
+                        (id,project_code,subject_id,researcher_id,authorization_ref,granted_by,granted_at,
+                         review_status,reviewed_by,reviewed_at,consent_record_id)
+                    VALUES (?,?,?,?,?,?,?, 'APPROVED', ?, ?, ?)
                     """, UUID.randomUUID().toString(), target.project(), target.subjectId(), target.researcherId(),
-                    reference, actor.userId(), now());
+                    reference, actor.userId(), now(), actor.userId(), now(), eligibility.consentRecordId());
         } else {
             jdbc.update("""
-                    UPDATE validation_cohort_enrollment SET authorization_ref=?,granted_by=? WHERE id=?
-                    """, reference, actor.userId(), existing.getFirst());
+                    UPDATE validation_cohort_enrollment
+                    SET authorization_ref=?,granted_by=?,review_status='APPROVED',workflow_status='AUTHORIZED',reviewed_by=?,
+                        reviewed_at=?,review_note=NULL,consent_record_id=?
+                    WHERE id=?
+                    """, reference, actor.userId(), actor.userId(), now(), eligibility.consentRecordId(),
+                    existing.getFirst());
         }
         audit.recordQuietly(actor.userId(), "VALIDATION_COHORT_GRANTED", auditTarget(target));
     }
@@ -242,9 +326,16 @@ class ValidationCohortService {
     public void revoke(AppUserPrincipal actor, Grant request) {
         requireRole(actor, "ADMIN");
         var target = target(request, false);
+        // Keep the enrollment row (and its workflow events) for audit/history. Revocation
+        // must close both the workflow state and the research grant so queue/report/export
+        // authorization checks stop immediately.
         int changes = jdbc.update("""
-                DELETE FROM validation_cohort_enrollment WHERE project_code=? AND subject_id=? AND researcher_id=?
-                """, target.project(), target.subjectId(), target.researcherId());
+                UPDATE validation_cohort_enrollment
+                SET workflow_status='REVOKED', review_status='REJECTED',
+                    reviewed_by=?, reviewed_at=?, review_note=?, consent_record_id=NULL
+                WHERE project_code=? AND subject_id=? AND researcher_id=?
+                """, actor.userId(), now(), "管理员撤销验证资料授权",
+                target.project(), target.subjectId(), target.researcherId());
         if (changes > 0) audit.recordQuietly(actor.userId(), "VALIDATION_COHORT_REVOKED", auditTarget(target));
     }
 
@@ -252,8 +343,10 @@ class ValidationCohortService {
         requireDoctor(actor, subjectId, false);
         requireResearchUseForRead(subjectId);
         return jdbc.query("""
-                SELECT outcome,observed_date,source_ref FROM validation_follow_up WHERE subject_id=?
-                """, (row, ignored) -> new FollowUp(row.getString(1), date(row, 2), row.getString(3)), subjectId)
+                SELECT outcome,observed_date,source_ref,loss_reason,last_confirmed_date
+                FROM validation_follow_up WHERE subject_id=?
+                """, (row, ignored) -> new FollowUp(row.getString(1), date(row, 2), row.getString(3),
+                        row.getString(4), date(row, 5)), subjectId)
                 .stream().findFirst().orElse(null);
     }
 
@@ -265,20 +358,37 @@ class ValidationCohortService {
             throw invalid("请选择有效结局并填写不晚于今天的记录日期");
         }
         String source = required(request.sourceRef(), 150);
+        String lossReason = request.lossReason();
+        if (lossReason != null && !lossReason.isBlank() && !LOSS_REASONS.contains(lossReason)) {
+            throw invalid("失访原因不在允许范围内");
+        }
+        if (!"UNKNOWN".equals(request.outcome()) && lossReason != null && !lossReason.isBlank()) {
+            throw invalid("已知结局不能填写失访原因");
+        }
+        if (request.lastConfirmedDate() != null && request.lastConfirmedDate().isAfter(LocalDate.now(clock))) {
+            throw invalid("最后确认日期不能晚于今天");
+        }
         requireResearchUse(subjectId, "录入科研随访记录");
         requireFollowUpContact(subjectId);
         int updated = jdbc.update("""
-                UPDATE validation_follow_up SET outcome=?,observed_date=?,source_ref=?,recorded_by=?,recorded_at=?
+                UPDATE validation_follow_up SET outcome=?,observed_date=?,source_ref=?,loss_reason=?,
+                    last_confirmed_date=?,recorded_by=?,recorded_at=?
                 WHERE subject_id=?
-                """, request.outcome(), request.observedDate(), source, actor.userId(), now(), subjectId);
+                """, request.outcome(), request.observedDate(), source,
+                lossReason == null || lossReason.isBlank() ? null : lossReason,
+                request.lastConfirmedDate(), actor.userId(), now(), subjectId);
         if (updated == 0) {
             jdbc.update("""
-                    INSERT INTO validation_follow_up (outcome,observed_date,source_ref,recorded_by,recorded_at,subject_id)
-                    VALUES (?,?,?,?,?,?)
-                    """, request.outcome(), request.observedDate(), source, actor.userId(), now(), subjectId);
+                    INSERT INTO validation_follow_up (outcome,observed_date,source_ref,loss_reason,
+                        last_confirmed_date,recorded_by,recorded_at,subject_id)
+                    VALUES (?,?,?,?,?,?,?,?)
+                    """, request.outcome(), request.observedDate(), source,
+                    lossReason == null || lossReason.isBlank() ? null : lossReason,
+                    request.lastConfirmedDate(), actor.userId(), now(), subjectId);
         }
         audit.recordQuietly(actor.userId(), "VALIDATION_FOLLOW_UP_RECORDED", "subjectId=" + subjectId);
-        return new FollowUp(request.outcome(), request.observedDate(), source);
+        return new FollowUp(request.outcome(), request.observedDate(), source,
+                lossReason == null || lossReason.isBlank() ? null : lossReason, request.lastConfirmedDate());
     }
 
     private Case projectCase(ResultSet row, int ignored) throws SQLException {
@@ -286,7 +396,6 @@ class ValidationCohortService {
         LocalDate observedDate = row.getObject("observed_date", LocalDate.class);
         JsonNode request = node(row.getString("request_json"));
         JsonNode model = node(row.getString("model_json"));
-        JsonNode result = node(row.getString("result_json"));
         LocalDate index = request.hasNonNull("indexDate") ? LocalDate.parse(request.path("indexDate").asText()) : null;
         LocalDate horizon = index == null ? null : index.plusMonths(24);
         Map<String, BigDecimal> inputs = new LinkedHashMap<>();
@@ -294,14 +403,47 @@ class ValidationCohortService {
             JsonNode value = request.path("features").path(key).path("value");
             if (value.isNumber()) inputs.put(key, value.decimalValue());
         }
-        JsonNode probability = result.path("prediction").path("adCif24m");
-        BigDecimal risk = "COMPLETED".equals(status) && probability.isNumber() ? probability.decimalValue() : null;
+        BigDecimal risk = row.getBigDecimal("risk");
         if (risk != null && (risk.signum() < 0 || risk.compareTo(BigDecimal.ONE) > 0)) risk = null;
-        JsonNode clinical = result.path("clinicalUse");
+        Boolean clinicalUse = row.getObject("clinical_use") == null ? null : row.getBoolean("clinical_use");
+        String sex = row.getString("sex");
+        String dataVersion = row.getString("data_version");
         return new Case(row.getString("id"), row.getString("project_code"), status == null ? "PENDING" : status,
                 index, horizon, risk, modelLabel(model), model.path("artifactSha256").asText(null),
-                clinical.isBoolean() ? clinical.booleanValue() : null, row.getString("input_sha256"), inputs,
-                observedDate, outcome24m(index, horizon, row.getString("outcome"), observedDate));
+                clinicalUse, row.getString("input_sha256"), inputs,
+                observedDate, outcome24m(index, horizon, row.getString("outcome"), observedDate),
+                sex, dataVersion, clinicalInputSha256(inputs, sex, dataVersion, request));
+    }
+
+    private String clinicalInputSha256(Map<String, BigDecimal> inputs, String sex,
+                                       String dataVersion, JsonNode request) {
+        TreeMap<String, Object> canonical = new TreeMap<>();
+        canonical.put("sex", sex == null ? "" : sex);
+        canonical.put("dataVersion", dataVersion == null ? "" : dataVersion);
+        if (inputs != null) canonical.put("inputs", new TreeMap<>(inputs));
+        canonical.put("provenance", provenance(request));
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(json.writeValueAsBytes(canonical)));
+        } catch (Exception unavailable) {
+            throw new IllegalStateException("Validation input projection failed", unavailable);
+        }
+    }
+
+    private static Map<String, String> provenance(JsonNode request) {
+        TreeMap<String, String> provenance = new TreeMap<>();
+        JsonNode features = request.path("features");
+        if (!features.isObject()) return provenance;
+        features.fields().forEachRemaining(entry -> {
+            JsonNode feature = entry.getValue();
+            provenance.put(entry.getKey(), String.join("|",
+                    feature.path("sourceRef").asText(""),
+                    feature.path("unit").asText(""),
+                    feature.path("measuredDate").asText(""),
+                    feature.path("availableDate").asText(""),
+                    feature.path("dateBasis").asText("")));
+        });
+        return provenance;
     }
 
     private static String modelLabel(JsonNode model) {
@@ -319,13 +461,15 @@ class ValidationCohortService {
     }
 
     /**
-     * 患者明确关闭「科研使用」后不再新增队列授权、不再录入科研随访，读取侧由
-     * CONSENT_ALLOWS_RESEARCH 一并过滤。未表态时放行，保持医院既有授权流程不变；
+     * 科研使用必须有患者最新一次明确允许。未表态不再视为放行——没有记录就无法证明授权存在；
      * 已经入组的记录保留，退出由管理员显式撤销。
      */
     private void requireResearchUse(long subjectId, String action) {
         var consent = consents.decisionOf(subjectId);
-        if (consent.decided() && !consent.researchUse()) {
+        if (!consent.decided()) {
+            throw invalid("缺少患者明确允许科研使用的最新授权，不能" + action);
+        }
+        if (!consent.researchUse()) {
             throw invalid("患者已于 " + consent.recordedAt() + " 撤回科研使用授权，不能" + action);
         }
     }
@@ -336,7 +480,12 @@ class ValidationCohortService {
      */
     private void requireResearchUseForRead(long subjectId) {
         var consent = consents.decisionOf(subjectId);
-        if (consent.decided() && !consent.researchUse()) {
+        if (!consent.decided()) {
+            throw new BusinessException(
+                    ErrorCode.ACCESS_DENIED,
+                    "缺少患者明确允许科研使用的最新授权，不能读取科研随访记录");
+        }
+        if (!consent.researchUse()) {
             throw new BusinessException(
                     ErrorCode.ACCESS_DENIED,
                     "患者已于 " + consent.recordedAt() + " 撤回科研使用授权，不能读取科研随访记录");
@@ -346,7 +495,10 @@ class ValidationCohortService {
     /** 患者明确关闭「随访联系」后不再录入科研随访；临床复诊走 follow-up 模块，不受此开关影响。 */
     private void requireFollowUpContact(long subjectId) {
         var consent = consents.decisionOf(subjectId);
-        if (consent.decided() && !consent.followUpContact()) {
+        if (!consent.decided()) {
+            throw invalid("缺少患者明确允许随访联系的最新授权，不能录入科研随访记录");
+        }
+        if (!consent.followUpContact()) {
             throw invalid("患者已于 " + consent.recordedAt() + " 撤回随访联系授权，不能录入科研随访记录");
         }
     }

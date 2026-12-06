@@ -16,7 +16,11 @@
       "post": {
         "operationId": "handoffPatientDoctor",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
-        "security": [{ "sessionCookie": [] }],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
         "summary": "Confirm reassignment of the responsible doctor",
         "responses": {
           "200": {
@@ -138,7 +142,11 @@
       "get": {
         "operationId": "getPatientPublication",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
-        "security": [{ "sessionCookie": [] }],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
         "summary": "Read publication status as the treating doctor",
         "responses": {
           "200": {
@@ -222,7 +230,11 @@
       "put": {
         "operationId": "publishPatientMessage",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
-        "security": [{ "sessionCookie": [] }],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
         "summary": "Publish a patient-facing note after doctor confirmation",
         "responses": {
           "200": {
@@ -314,6 +326,13 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 1000
+                  },
+                  "templateCode": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 50
                   }
                 },
                 "required": [
@@ -327,7 +346,11 @@
       "delete": {
         "operationId": "withdrawPatientPublication",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
-        "security": [{ "sessionCookie": [] }],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
         "summary": "Withdraw the patient-facing note and preserve history",
         "responses": {
           "200": {
@@ -413,7 +436,11 @@
       "get": {
         "operationId": "getLoadedResearchModels",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
-        "security": [{ "sessionCookie": [] }],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
         "summary": "Read the model identities reported by the configured research host",
         "responses": {
           "200": {
@@ -514,7 +541,11 @@
       "post": {
         "operationId": "importTestModelCsv",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
-        "security": [{ "sessionCookie": [] }],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
         "summary": "Preview or register filtered complete seven-variable test snapshots",
         "responses": {
           "200": {
@@ -893,61 +924,181 @@
       }
     },
     "/api/subjects/{subjectId}/assessment-request": {
-      "parameters": [{"name":"subjectId","in":"path","required":true,"schema":{"type":"integer","minimum":1}}],
+      "parameters": [
+        {
+          "name": "subjectId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ],
       "get": {
-        "operationId":"getDoctorAssessmentRequestStatus",
+        "operationId": "getDoctorAssessmentRequestStatus",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
-        "summary":"医生查看档案评估申请及当前质控状态",
+        "summary": "医生查看档案评估申请及当前质控状态",
         "responses": {
-          "200":{"description":"当前状态","content":{"application/json":{"schema":{"$ref":"#/components/schemas/DoctorAssessmentRequestEnvelope"}}}},
-          "403":{"description":"缺少医生角色或档案管理权限"}
+          "200": {
+            "description": "当前状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DoctorAssessmentRequestEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "缺少医生角色或档案管理权限"
+          }
         }
       },
       "post": {
-        "operationId":"requestDoctorAssessment",
+        "operationId": "requestDoctorAssessment",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
-        "summary":"按当前质控提交评估申请",
-        "description":"默认将普通档案申请登记为 WAITING_FOR_VALIDATED_MODEL。隔离人工验收读取当前质控访视的七项资料，直接派发到研究模型。既有测试及受控档案沿用原有执行通道。",
+        "summary": "按当前质控提交评估申请",
+        "description": "默认将普通档案申请登记为 WAITING_FOR_VALIDATED_MODEL。隔离人工验收读取当前质控访视的七项资料，直接派发到研究模型。既有测试及受控档案沿用原有执行通道。",
         "responses": {
-          "200":{"description":"申请状态","content":{"application/json":{"schema":{"$ref":"#/components/schemas/DoctorAssessmentRequestEnvelope"}}}},
-          "403":{"description":"缺少医生角色或档案管理权限"},
-          "409":{"description":"当前访视或质控与评估资料不匹配"},
-          "503":{"description":"评估宿主或快照暂不可用"}
+          "200": {
+            "description": "申请状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DoctorAssessmentRequestEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "缺少医生角色或档案管理权限"
+          },
+          "409": {
+            "description": "当前访视或质控与评估资料不匹配"
+          },
+          "503": {
+            "description": "评估宿主或快照暂不可用"
+          }
         }
       }
     },
     "/api/research/assessment-requests": {
       "get": {
-        "operationId":"listControlledAssessmentRequests",
+        "operationId": "listControlledAssessmentRequests",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
-        "summary":"研究员按档案对象授权查看医生提交的受控评估申请",
-        "parameters":[{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"default":1}}],
+        "summary": "研究员按档案对象授权查看医生提交的受控评估申请",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          }
+        ],
         "responses": {
-          "200":{"description":"评估申请列表","content":{"application/json":{"schema":{"allOf":[
-            {"$ref":"#/components/schemas/Envelope"},
-            {"type":"object","properties":{"data":{"type":"object","required":["items","total","page","pageSize"],"properties":{
-              "items":{"type":"array","items":{"$ref":"#/components/schemas/ControlledAssessmentRequest"}},
-              "total":{"type":"integer"},"page":{"type":"integer"},"pageSize":{"type":"integer"}
-            }}}}
-          ]}}}},
-          "403":{"description":"缺少研究员角色"}
+          "200": {
+            "description": "评估申请列表",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "items",
+                            "total",
+                            "page",
+                            "pageSize"
+                          ],
+                          "properties": {
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/ControlledAssessmentRequest"
+                              }
+                            },
+                            "total": {
+                              "type": "integer"
+                            },
+                            "page": {
+                              "type": "integer"
+                            },
+                            "pageSize": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "缺少研究员角色"
+          }
         }
       }
     },
     "/api/research/assessment-requests/{id}/execute": {
       "post": {
-        "operationId":"executeControlledAssessmentRequest",
+        "operationId": "executeControlledAssessmentRequest",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
-        "summary":"研究员确认后执行由宿主和部署方共同授权的固定快照",
-        "parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"integer","minimum":1}}],
+        "summary": "研究员确认后执行由宿主和部署方共同授权的固定快照",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
         "responses": {
-          "200":{"description":"任务状态","content":{"application/json":{"schema":{"allOf":[
-            {"$ref":"#/components/schemas/Envelope"},
-            {"type":"object","properties":{"data":{"$ref":"#/components/schemas/ControlledAssessmentRequest"}}}
-          ]}}}},
-          "403":{"description":"缺少研究员角色或档案授权"},
-          "409":{"description":"质控变化或缺少匹配的执行和入库许可"},
-          "503":{"description":"评估宿主或快照暂不可用"}
+          "200": {
+            "description": "任务状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/ControlledAssessmentRequest"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "缺少研究员角色或档案授权"
+          },
+          "409": {
+            "description": "质控变化或缺少匹配的执行和入库许可"
+          },
+          "503": {
+            "description": "评估宿主或快照暂不可用"
+          }
         }
       }
     },
@@ -1203,8 +1354,25 @@
         "operationId": "getResearchIntakeState",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
         "summary": "查看当前受试者的测试资料研究交接状态",
-        "parameters": [{"name": "subjectId", "in": "query", "required": true, "schema": {"type": "integer", "minimum": 1}}],
-        "responses": {"200": {"description": "交接状态，READY / WAITING_RESEARCH_GRANT / NO_INTAKE"}, "403": {"description": "无档案研究权限"}}
+        "parameters": [
+          {
+            "name": "subjectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "交接状态，READY / WAITING_RESEARCH_GRANT / NO_INTAKE"
+          },
+          "403": {
+            "description": "无档案研究权限"
+          }
+        }
       }
     },
     "/api/patient-account-requests/status": {
@@ -1212,16 +1380,43 @@
         "operationId": "getPatientOnboardingStatus",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
         "summary": "医生查看档案质控与患者账号绑定状态",
-        "parameters": [{"name":"subjectId","in":"query","required":true,"schema":{"type":"integer","minimum":1}}],
+        "parameters": [
+          {
+            "name": "subjectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "最新资料检查与开通状态",
-            "content": {"application/json":{"schema":{"allOf":[
-              {"$ref":"#/components/schemas/Envelope"},
-              {"type":"object","properties":{"data":{"$ref":"#/components/schemas/PatientOnboardingStatus"}}}
-            ]}}}
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PatientOnboardingStatus"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
           },
-          "403": {"description": "缺少档案管理授权"}
+          "403": {
+            "description": "缺少档案管理授权"
+          }
         }
       }
     },
@@ -1230,16 +1425,49 @@
         "operationId": "listPatientAccountRequests",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
         "summary": "管理员查看患者账号申请",
-        "responses": {"200": {"description": "账号申请列表"}, "403": {"description": "缺少管理员权限"}}
+        "responses": {
+          "200": {
+            "description": "账号申请列表"
+          },
+          "403": {
+            "description": "缺少管理员权限"
+          }
+        }
       },
       "post": {
         "operationId": "requestPatientAccount",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
         "summary": "医生基于当前质控为档案申请账号或更新待发放申请",
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {
-          "type": "object", "required": ["subjectId"], "properties": {"subjectId": {"type": "integer", "minimum": 1}}
-        }}}},
-        "responses": {"200": {"description": "待发放"}, "403": {"description": "缺少档案管理权限"}, "409": {"description": "当前质控不合格、申请冲突或已绑定"}}
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "subjectId"
+                ],
+                "properties": {
+                  "subjectId": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "待发放"
+          },
+          "403": {
+            "description": "缺少档案管理权限"
+          },
+          "409": {
+            "description": "当前质控不合格、申请冲突或已绑定"
+          }
+        }
       }
     },
     "/api/patient-account-requests/{id}/issue": {
@@ -1247,14 +1475,60 @@
         "operationId": "issuePatientAccount",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
         "summary": "管理员核对患者与责任医生，复查当前质控后原子发放并绑定",
-        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {
-          "type": "object", "required": ["username", "password", "identityVerified"], "properties": {
-            "username": {"type": "string"}, "password": {"type": "string", "format": "password", "writeOnly": true},
-            "identityVerified": {"const": true, "description": "管理员已经核对患者、档案和责任医生"}
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
           }
-        }}}},
-        "responses": {"200": {"description": "账号及责任医生已绑定"}, "400": {"description": "账号信息或核对确认缺失"}, "403": {"description": "缺少管理员权限"}, "409": {"description": "质控或医生权限变化、申请已处理或不存在"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "username",
+                  "password",
+                  "identityVerified"
+                ],
+                "properties": {
+                  "username": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "writeOnly": true
+                  },
+                  "identityVerified": {
+                    "const": true,
+                    "description": "管理员已经核对患者、档案和责任医生"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "账号及责任医生已绑定"
+          },
+          "400": {
+            "description": "账号信息或核对确认缺失"
+          },
+          "403": {
+            "description": "缺少管理员权限"
+          },
+          "409": {
+            "description": "质控或医生权限变化、申请已处理或不存在"
+          }
+        }
       }
     },
     "/api/research/table-assessment-tasks/snapshots/doctor-intake": {
@@ -1263,35 +1537,132 @@
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
         "summary": "医生按明确管理权限回看已保存的测试模型资料",
         "parameters": [
-          {"name":"subjectId","in":"query","required":true,"schema":{"type":"integer","minimum":1}},
-          {"name":"page","in":"query","schema":{"type":"integer","minimum":1,"default":1}},
-          {"name":"pageSize","in":"query","schema":{"type":"integer","minimum":1,"maximum":100,"default":20}}
+          {
+            "name": "subjectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
         ],
         "responses": {
-          "200": {"description":"测试快照历史，按编号倒序","content":{"application/json":{"schema":{"allOf":[
-            {"$ref":"#/components/schemas/Envelope"},
-            {"type":"object","properties":{"data":{
-              "type":"object","required":["items","page","pageSize","total"],"properties":{
-                "items":{"type":"array","items":{"$ref":"#/components/schemas/DoctorSimulationIntakeView"}},
-                "page":{"type":"integer"},"pageSize":{"type":"integer"},"total":{"type":"integer"}
+          "200": {
+            "description": "测试快照历史，按编号倒序",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "items",
+                            "page",
+                            "pageSize",
+                            "total"
+                          ],
+                          "properties": {
+                            "items": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/DoctorSimulationIntakeView"
+                              }
+                            },
+                            "page": {
+                              "type": "integer"
+                            },
+                            "pageSize": {
+                              "type": "integer"
+                            },
+                            "total": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
               }
-            }}}
-          ]}}}},
-          "400": {"description":"档案或页参数无效"},
-          "403": {"description":"缺少医生角色、明确管理授权或测试档案资格"}
+            }
+          },
+          "400": {
+            "description": "档案或页参数无效"
+          },
+          "403": {
+            "description": "缺少医生角色、明确管理授权或测试档案资格"
+          }
         }
       },
       "post": {
         "operationId": "recordDoctorSimulationIntake",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
         "summary": "医生保存模拟评估资料供后续申请或研究提交",
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {
-          "type": "object", "required": ["subjectId", "indexDate", "features"], "properties": {
-            "subjectId": {"type": "integer", "minimum": 1}, "indexDate": {"type": "string", "format": "date"},
-            "features": {"type": "object", "additionalProperties": {"type": "number"}}
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "subjectId",
+                  "indexDate",
+                  "features"
+                ],
+                "properties": {
+                  "subjectId": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "indexDate": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "features": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
           }
-        }}}},
-        "responses": {"200": {"description": "资料和冻结快照已登记"}, "403": {"description": "缺少档案管理权限"}}
+        },
+        "responses": {
+          "200": {
+            "description": "资料和冻结快照已登记"
+          },
+          "403": {
+            "description": "缺少档案管理权限"
+          }
+        }
       }
     },
     "/api/auth/csrf": {
@@ -3856,7 +4227,12 @@
           {
             "in": "query",
             "name": "dataScope",
-            "schema": { "type": "string", "enum": ["CARE_WORKFLOW"] },
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CARE_WORKFLOW"
+              ]
+            },
             "description": "医生工作台仅查询当前承担管理权限的普通患者随访。"
           }
         ]
@@ -5483,7 +5859,9 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "modelInputs": { "$ref": "#/components/schemas/VisitModelInputs" },
+                  "modelInputs": {
+                    "$ref": "#/components/schemas/VisitModelInputs"
+                  },
                   "kind": {
                     "enum": [
                       "visit",
@@ -8660,6 +9038,83 @@
         ]
       }
     },
+    "/api/patient-conclusion-templates": {
+      "get": {
+        "summary": "医生端患者结论模板列表；仅 DOCTOR",
+        "operationId": "listPatientConclusionTemplates",
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PatientConclusionTemplate"
+                      }
+                    },
+                    "errorCode": {
+                      "type": "null"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "errorCode",
+                    "traceId",
+                    "timestamp"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/patients/me/research-summary": {
       "get": {
         "summary": "患者本人研究验证结果定性摘要；不含 CIF、模型权重、因果图或原始结果",
@@ -9287,18 +9742,50 @@
         "operationId": "getResearchSnapshotTimepointGraph",
         "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
         "summary": "读取获授权冻结快照的时点图谱核验",
-        "security": [{ "sessionCookie": [] }],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
         "parameters": [
-          { "name": "snapshotId", "in": "path", "required": true, "schema": { "type": "integer", "format": "int64", "minimum": 1 } },
-          { "name": "subjectId", "in": "query", "required": true, "schema": { "type": "integer", "format": "int64", "minimum": 1 } }
+          {
+            "name": "snapshotId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "subjectId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
         ],
         "responses": {
           "200": {
             "description": "冻结证据和候选边，状态为 EVIDENCE_ONLY，预测和解释为空",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ResearchTimepointGraphEnvelope" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchTimepointGraphEnvelope"
+                }
+              }
+            }
           },
-          "403": { "description": "无快照授权或受试者错绑" },
-          "503": { "description": "快照未登记、宿主不可用或回执无效" }
+          "403": {
+            "description": "无快照授权或受试者错绑"
+          },
+          "503": {
+            "description": "快照未登记、宿主不可用或回执无效"
+          }
         }
       }
     },
@@ -9307,17 +9794,41 @@
         "operationId": "getResearchTimepointGraphExample",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
         "summary": "运行或回读固定人工图谱示例",
-        "security": [{ "sessionCookie": [] }],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
         "parameters": [
-          { "name": "example", "in": "path", "required": true, "schema": { "enum": ["before-index", "unknown-availability"] } }
+          {
+            "name": "example",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "before-index",
+                "unknown-availability"
+              ]
+            }
+          }
         ],
         "responses": {
           "200": {
             "description": "人工预测及解释或阻断的空结果",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ResearchTimepointGraphEnvelope" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchTimepointGraphEnvelope"
+                }
+              }
+            }
           },
-          "403": { "description": "角色未获准" },
-          "503": { "description": "研究宿主不可用或回执无效" }
+          "403": {
+            "description": "角色未获准"
+          },
+          "503": {
+            "description": "研究宿主不可用或回执无效"
+          }
         }
       }
     },
@@ -13753,6 +14264,3093 @@
           }
         ]
       }
+    },
+    "/api/admin/research-projects": {
+      "get": {
+        "summary": "List research projects with members and grant review counts",
+        "operationId": "listResearchProjects",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ResearchProject"
+                          }
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a research project",
+        "operationId": "createResearchProject",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchProjectRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchProject"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/research-projects/{code}": {
+      "put": {
+        "summary": "Update research project status, approval and name",
+        "operationId": "updateResearchProject",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchProjectRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchProject"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/research-projects/{code}/members": {
+      "put": {
+        "summary": "Add or update a research project member",
+        "operationId": "setResearchProjectMember",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchProjectMemberRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchProject"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/research-projects/{code}/revalidate": {
+      "post": {
+        "summary": "Revalidate existing validation grants under the current project policy",
+        "operationId": "revalidateResearchProject",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchProjectRevalidation"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/validation-grant-previews": {
+      "post": {
+        "summary": "Preview a validation grant batch",
+        "operationId": "previewValidationGrantBatch",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidationGrantPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ValidationGrantPreview"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/validation-grant-batches": {
+      "post": {
+        "summary": "Create a validation grant batch idempotently",
+        "operationId": "createValidationGrantBatch",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidationGrantBatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ValidationGrantBatchResult"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Preview stale or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/research/projects": {
+      "get": {
+        "summary": "List research projects visible to the researcher",
+        "operationId": "getResearchCohortProjects",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchCohortProject"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/research/projects/{projectCode}/cohorts": {
+      "get": {
+        "summary": "List saved cohort versions",
+        "operationId": "listResearchCohorts",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchCohortVersion"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create a draft cohort version",
+        "operationId": "createResearchCohortDraft",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchCohortDraftRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchCohortVersion"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/research/projects/{projectCode}/cohorts/preview": {
+      "post": {
+        "summary": "Preview the case count for cohort criteria",
+        "operationId": "previewResearchCohort",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchCohortDraftRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchCohortPreview"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/research/projects/{projectCode}/cohorts/{cohortId}": {
+      "put": {
+        "summary": "Update a draft cohort version",
+        "operationId": "updateResearchCohortDraft",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResearchCohortDraftRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchCohortVersion"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cohortId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/research/projects/{projectCode}/cohorts/{cohortId}/freeze": {
+      "post": {
+        "summary": "Freeze a draft cohort version",
+        "operationId": "freezeResearchCohort",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchCohortVersion"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cohortId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/research/projects/{projectCode}/completeness": {
+      "get": {
+        "summary": "Outcome completeness for a frozen cohort version",
+        "operationId": "getResearchCohortCompleteness",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ResearchCohortCompleteness"
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "projectCode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cohortId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/research/validation-cohort/compare": {
+      "post": {
+        "operationId": "compareValidationReports",
+        "summary": "Compare two artifact reports on the same frozen cases",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidationComparisonRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Comparison result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ValidationComparison"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or incompatible scopes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Calculator unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/doctor/workbench": {
+      "get": {
+        "summary": "医生今日待办队列聚合",
+        "operationId": "getDoctorWorkbench",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION"
+      }
+    },
+    "/api/workbench/failures": {
+      "get": {
+        "summary": "旧规则与研究验证失败任务统一分页",
+        "operationId": "listWorkbenchFailures",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "LEGACY",
+                "RESEARCH"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ALL",
+                "FAILED",
+                "OUTCOME_UNKNOWN"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION"
+      }
+    },
+    "/api/doctor/validation-candidates/options": {
+      "get": {
+        "summary": "医生标记验证病例的项目与研究员选项",
+        "operationId": "getDoctorValidationCandidateOptions",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION"
+      }
+    },
+    "/api/doctor/validation-candidates": {
+      "post": {
+        "summary": "医生将负责的 care 档案标记为验证病例 DRAFT",
+        "operationId": "createDoctorValidationCandidate",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "subjectId",
+                  "projectCode",
+                  "researcherId"
+                ],
+                "properties": {
+                  "subjectId": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "projectCode": {
+                    "type": "string"
+                  },
+                  "researcherId": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 150
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "不满足科研同意/快照/项目条件"
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION"
+      }
+    },
+    "/api/subjects/{id}/care-gaps": {
+      "get": {
+        "summary": "当前档案的病历完整性与 care gap",
+        "operationId": "getSubjectCareGaps",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ]
+      }
+    },
+    "/api/research/validation-cohort/workflow/todos": {
+      "get": {
+        "operationId": "listValidationWorkflowTodos",
+        "summary": "List validation workflow todos for the current role",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workflow todos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        },
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/ValidationWorkflowTodo"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
+      }
+    },
+    "/api/research/validation-cohort/{id}/workflow": {
+      "get": {
+        "operationId": "getValidationWorkflow",
+        "summary": "Read validation workflow state and history",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workflow",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ValidationWorkflow"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
+      },
+      "post": {
+        "operationId": "transitionValidationWorkflow",
+        "summary": "Transition a validation workflow state",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidationWorkflowTransition"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated workflow",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "const": 0
+                        },
+                        "errorCode": {
+                          "type": "null"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/ValidationWorkflow"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid transition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Access rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
+      }
+    },
+    "/api/admin/patients": {
+      "get": {
+        "summary": "患者主索引列表",
+        "operationId": "listPatientMasterIndex",
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "errorCode",
+                    "traceId",
+                    "timestamp"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PatientMaster"
+                      }
+                    },
+                    "errorCode": {
+                      "type": "null"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求/业务失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/patients/subjects": {
+      "get": {
+        "summary": "待核对档案列表",
+        "operationId": "listPatientIndexSubjects",
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "errorCode",
+                    "traceId",
+                    "timestamp"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PatientIndexSubject"
+                      }
+                    },
+                    "errorCode": {
+                      "type": "null"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求/业务失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/patients/operations": {
+      "get": {
+        "summary": "患者合并操作历史",
+        "operationId": "listPatientMergeOperations",
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "errorCode",
+                    "traceId",
+                    "timestamp"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PatientMergeOperation"
+                      }
+                    },
+                    "errorCode": {
+                      "type": "null"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求/业务失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/patients/merge": {
+      "post": {
+        "summary": "合并多档案为患者主索引",
+        "operationId": "mergePatientArchives",
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatientMergeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "errorCode",
+                    "traceId",
+                    "timestamp"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PatientMergeResult"
+                    },
+                    "errorCode": {
+                      "type": "null"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求/业务失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/patients/{patientId}/rollback": {
+      "post": {
+        "summary": "回滚患者档案合并",
+        "operationId": "rollbackPatientMerge",
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patientId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatientMergeRollbackRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "errorCode",
+                    "traceId",
+                    "timestamp"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PatientMergeResult"
+                    },
+                    "errorCode": {
+                      "type": "null"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求/业务失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notifications": {
+      "get": {
+        "summary": "Current user's in-app notifications",
+        "operationId": "listNotifications",
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "errorCode",
+                    "traceId",
+                    "timestamp"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/NotificationPage"
+                    },
+                    "errorCode": {
+                      "type": "null"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求/业务失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notifications/unread-count": {
+      "get": {
+        "summary": "Unread notification count",
+        "operationId": "getUnreadNotificationCount",
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "errorCode",
+                    "traceId",
+                    "timestamp"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "count"
+                      ],
+                      "properties": {
+                        "count": {
+                          "type": "integer",
+                          "format": "int64"
+                        }
+                      }
+                    },
+                    "errorCode": {
+                      "type": "null"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求/业务失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notifications/{id}/read": {
+      "post": {
+        "summary": "Mark one notification as read",
+        "operationId": "markNotificationRead",
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "errorCode",
+                    "traceId",
+                    "timestamp"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "null"
+                    },
+                    "errorCode": {
+                      "type": "null"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求/业务失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notifications/read-all": {
+      "post": {
+        "summary": "Mark all notifications as read",
+        "operationId": "markAllNotificationsRead",
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "message",
+                    "data",
+                    "errorCode",
+                    "traceId",
+                    "timestamp"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": 0
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "updated"
+                      ],
+                      "properties": {
+                        "updated": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "errorCode": {
+                      "type": "null"
+                    },
+                    "traceId": {
+                      "type": "string"
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求/业务失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/research-projects/expiring": {
+      "get": {
+        "tags": [
+          "administration"
+        ],
+        "summary": "List research projects with approvals expiring soon",
+        "operationId": "getExpiringResearchProjects",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
+      }
+    },
+    "/api/admin/research-projects/expire-now": {
+      "post": {
+        "tags": [
+          "administration"
+        ],
+        "summary": "Run the research project expiry scan now",
+        "operationId": "expireResearchProjectsNow",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
+      }
+    },
+    "/api/audit-logs/{id}/payload": {
+      "get": {
+        "tags": [
+          "audit"
+        ],
+        "summary": "Get sanitized request and response payload for one audit entry",
+        "operationId": "getAuditPayload",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
+      }
+    },
+    "/api/subjects/{subjectId}/features/{featureId}": {
+      "patch": {
+        "tags": [
+          "subject"
+        ],
+        "summary": "Append a corrected feature version",
+        "operationId": "correctSubjectFeature",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "parameters": [
+          {
+            "name": "subjectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "featureId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
+      }
+    },
+    "/api/subjects/{subjectId}/observations/{observationId}": {
+      "patch": {
+        "tags": [
+          "subject"
+        ],
+        "summary": "Append a corrected observation version",
+        "operationId": "correctSubjectObservation",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "parameters": [
+          {
+            "name": "subjectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "observationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
+      }
+    },
+    "/api/follow-ups/batch": {
+      "post": {
+        "tags": [
+          "follow-up"
+        ],
+        "summary": "Create up to 50 follow-up plans idempotently",
+        "operationId": "createFollowUpBatch",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
+      }
+    },
+    "/api/subjects/{subjectId}/observation-records": {
+      "get": {
+        "tags": [
+          "subject"
+        ],
+        "parameters": [
+          {
+            "name": "subjectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "List current subject observation records",
+        "operationId": "listSubjectObservationRecords",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
+      },
+      "post": {
+        "tags": [
+          "subject"
+        ],
+        "parameters": [
+          {
+            "name": "subjectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Create a subject observation record",
+        "operationId": "createSubjectObservationRecord",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
+      }
+    },
+    "/api/subjects/{subjectId}/observation-records/{observationId}": {
+      "put": {
+        "tags": [
+          "subject"
+        ],
+        "parameters": [
+          {
+            "name": "subjectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "observationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "Append a corrected subject observation record version",
+        "operationId": "correctSubjectObservationRecord",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        },
+        "x-implementation-state": "IMPLEMENTED_BY_BACKEND_OWNER"
+      }
     }
   },
   "components": {
@@ -13932,6 +17530,11 @@
                   "unknownCases": {
                     "type": "integer",
                     "minimum": 0
+                  },
+                  "extensions": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "description": "Extended research metrics (calibration, bootstrap, subgroups, DCA, missing-outcome sensitivity)."
                   }
                 },
                 "required": [
@@ -14245,62 +17848,281 @@
               "string",
               "null"
             ]
+          },
+          "templateCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         },
         "required": [
           "published"
         ]
       },
+      "PatientConclusionTemplate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "content"
+        ]
+      },
       "DoctorAssessmentRequestEnvelope": {
-        "allOf":[
-          {"$ref":"#/components/schemas/Envelope"},
-          {"type":"object","properties":{"data":{"type":"object","required":["dataScope","qualityStatus","state","requestId","taskId"],"properties":{
-            "dataScope":{"enum":["CONSTRUCTED_VALIDATION","CONTROLLED_RESEARCH","CARE_WORKFLOW"]},"qualityStatus":{"type":"string"},
-            "state":{"$ref":"#/components/schemas/DoctorAssessmentRequestState"},
-            "requestId":{"type":["integer","null"]},"taskId":{"type":["integer","null"]}
-          }}}}
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Envelope"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "data": {
+                "type": "object",
+                "required": [
+                  "dataScope",
+                  "qualityStatus",
+                  "state",
+                  "requestId",
+                  "taskId"
+                ],
+                "properties": {
+                  "dataScope": {
+                    "enum": [
+                      "CONSTRUCTED_VALIDATION",
+                      "CONTROLLED_RESEARCH",
+                      "CARE_WORKFLOW"
+                    ]
+                  },
+                  "qualityStatus": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "$ref": "#/components/schemas/DoctorAssessmentRequestState"
+                  },
+                  "requestId": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "taskId": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
         ]
       },
       "DoctorAssessmentRequestState": {
-        "enum":["NEEDS_QUALITY","NEEDS_PREDICTION_INPUTS","NEEDS_SNAPSHOT","NEEDS_SYNC","READY","CARE_PREDICTION_READY","RESEARCH_REVIEW","WAITING_FOR_VALIDATED_MODEL","RUNNING","REVIEW_PENDING","REVIEWED","BLOCKED","FAILED","OUTCOME_UNKNOWN"]
+        "enum": [
+          "NEEDS_QUALITY",
+          "NEEDS_PREDICTION_INPUTS",
+          "NEEDS_SNAPSHOT",
+          "NEEDS_SYNC",
+          "READY",
+          "CARE_PREDICTION_READY",
+          "RESEARCH_REVIEW",
+          "WAITING_FOR_VALIDATED_MODEL",
+          "RUNNING",
+          "REVIEW_PENDING",
+          "REVIEWED",
+          "BLOCKED",
+          "FAILED",
+          "OUTCOME_UNKNOWN"
+        ]
       },
       "ControlledAssessmentRequest": {
-        "type":"object","required":["id","subjectId","subjectCode","alias","state","taskId","canExecute"],
-        "properties":{
-          "id":{"type":"integer"},"subjectId":{"type":"integer"},"subjectCode":{"type":"string"},
-          "alias":{"type":["string","null"]},"state":{"$ref":"#/components/schemas/DoctorAssessmentRequestState"},
-          "taskId":{"type":["integer","null"]},"canExecute":{"type":"boolean"}
+        "type": "object",
+        "required": [
+          "id",
+          "subjectId",
+          "subjectCode",
+          "alias",
+          "state",
+          "taskId",
+          "canExecute"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "subjectId": {
+            "type": "integer"
+          },
+          "subjectCode": {
+            "type": "string"
+          },
+          "alias": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/DoctorAssessmentRequestState"
+          },
+          "taskId": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "canExecute": {
+            "type": "boolean"
+          }
         }
       },
       "DoctorSimulationIntakeView": {
-        "type":"object","required":["snapshotId","indexDate","hostSyncStatus","features"],
-        "properties":{
-          "snapshotId":{"type":"integer","minimum":1},
-          "indexDate":{"type":"string","format":"date"},
-          "hostSyncStatus":{"type":"string","enum":["PENDING","SYNCED","FAILED"]},
-          "features":{"type":"object","additionalProperties":false,
-            "required":["age_years","education_years","mmse","cdr_sb","cdr_global","adas__total13","faq__faqtotal"],
-            "properties":{
-              "age_years":{"type":["number","null"]},
-              "education_years":{"type":["number","null"]},
-              "mmse":{"type":["number","null"]},
-              "cdr_sb":{"type":["number","null"]},
-              "cdr_global":{"type":["number","null"]},
-              "adas__total13":{"type":["number","null"]},
-              "faq__faqtotal":{"type":["number","null"]}
+        "type": "object",
+        "required": [
+          "snapshotId",
+          "indexDate",
+          "hostSyncStatus",
+          "features"
+        ],
+        "properties": {
+          "snapshotId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "indexDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "hostSyncStatus": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "SYNCED",
+              "FAILED"
+            ]
+          },
+          "features": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "age_years",
+              "education_years",
+              "mmse",
+              "cdr_sb",
+              "cdr_global",
+              "adas__total13",
+              "faq__faqtotal"
+            ],
+            "properties": {
+              "age_years": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "education_years": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "mmse": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "cdr_sb": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "cdr_global": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "adas__total13": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "faq__faqtotal": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
             }
           }
         }
       },
       "PatientOnboardingStatus": {
         "type": "object",
-        "required": ["accountStatus", "qualityStatus", "qualityCheckId", "canApply", "resubmissionRequired"],
+        "required": [
+          "accountStatus",
+          "qualityStatus",
+          "qualityCheckId",
+          "canApply",
+          "resubmissionRequired"
+        ],
         "properties": {
-          "accountStatus": {"type":"string","enum":["NONE","PENDING","ISSUED"]},
-          "qualityStatus": {"type":"string","enum":["NO_CHECK","STALE","INCOMPLETE","BLOCKED","WARN","PASS","ISSUED","ARCHIVED"]},
-          "qualityCheckId": {"type":["integer","null"],"minimum":1},
-          "canApply": {"type":"boolean"},
-          "resubmissionRequired": {"type":"boolean"}
+          "accountStatus": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "PENDING",
+              "ISSUED"
+            ]
+          },
+          "qualityStatus": {
+            "type": "string",
+            "enum": [
+              "NO_CHECK",
+              "STALE",
+              "INCOMPLETE",
+              "BLOCKED",
+              "WARN",
+              "PASS",
+              "ISSUED",
+              "ARCHIVED"
+            ]
+          },
+          "qualityCheckId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "canApply": {
+            "type": "boolean"
+          },
+          "resubmissionRequired": {
+            "type": "boolean"
+          }
         }
       },
       "ResearchSupplement": {
@@ -14395,15 +18217,24 @@
             ]
           },
           "assignedTo": {
-            "type": ["integer", "null"],
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
             "minimum": 1
           },
           "assigneeName": {
-            "type": ["string", "null"]
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "replacementTaskId": {
-            "type": ["integer", "null"],
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
             "minimum": 1
           },
@@ -14645,67 +18476,240 @@
       },
       "ResearchTimepointGraphEnvelope": {
         "allOf": [
-          { "$ref": "#/components/schemas/Envelope" },
+          {
+            "$ref": "#/components/schemas/Envelope"
+          },
           {
             "properties": {
-              "code": { "const": 0 },
+              "code": {
+                "const": 0
+              },
               "data": {
                 "type": "object",
-                "required": ["indexDate", "snapshotAvailabilityPolicy", "graphProtocolSha256", "nodes", "edges", "issues", "dataScope", "status", "cif", "explanation", "blockers"],
+                "required": [
+                  "indexDate",
+                  "snapshotAvailabilityPolicy",
+                  "graphProtocolSha256",
+                  "nodes",
+                  "edges",
+                  "issues",
+                  "dataScope",
+                  "status",
+                  "cif",
+                  "explanation",
+                  "blockers"
+                ],
                 "properties": {
-                  "indexDate": { "type": "string", "format": "date" },
-                  "snapshotAvailabilityPolicy": { "enum": ["AS_OF_INDEX", "RETROSPECTIVE_SNAPSHOT"] },
-                  "graphProtocolSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-                  "dataScope": { "enum": ["CONTROLLED_RESEARCH", "CONSTRUCTED_VALIDATION", "CONSTRUCTED_EXAMPLE"] },
-                  "status": { "enum": ["EVIDENCE_ONLY", "COMPUTED_CONSTRUCTED", "BLOCKED"] },
+                  "indexDate": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "snapshotAvailabilityPolicy": {
+                    "enum": [
+                      "AS_OF_INDEX",
+                      "RETROSPECTIVE_SNAPSHOT"
+                    ]
+                  },
+                  "graphProtocolSha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "dataScope": {
+                    "enum": [
+                      "CONTROLLED_RESEARCH",
+                      "CONSTRUCTED_VALIDATION",
+                      "CONSTRUCTED_EXAMPLE"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "EVIDENCE_ONLY",
+                      "COMPUTED_CONSTRUCTED",
+                      "BLOCKED"
+                    ]
+                  },
                   "nodes": {
-                    "type": "array", "minItems": 10, "maxItems": 10,
+                    "type": "array",
+                    "minItems": 10,
+                    "maxItems": 10,
                     "items": {
                       "type": "object",
-                      "required": ["feature", "status", "measuredDate", "availableDate", "sourceRef", "evidenceRef", "qc", "completion", "dateBasis"],
+                      "required": [
+                        "feature",
+                        "status",
+                        "measuredDate",
+                        "availableDate",
+                        "sourceRef",
+                        "evidenceRef",
+                        "qc",
+                        "completion",
+                        "dateBasis"
+                      ],
                       "additionalProperties": false,
                       "properties": {
-                        "feature": { "type": "string" },
-                        "status": { "type": "string" },
-                        "measuredDate": { "type": ["string", "null"], "format": "date" },
-                        "availableDate": { "type": ["string", "null"], "format": "date" },
-                        "sourceRef": { "type": ["string", "null"] },
-                        "evidenceRef": { "type": ["string", "null"] },
-                        "qc": { "type": ["string", "null"] },
-                        "completion": { "type": ["string", "null"] },
-                        "dateBasis": { "type": ["string", "null"] }
+                        "feature": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "measuredDate": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date"
+                        },
+                        "availableDate": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date"
+                        },
+                        "sourceRef": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "evidenceRef": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "qc": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "completion": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "dateBasis": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
                       }
                     }
                   },
                   "edges": {
-                    "type": "array", "minItems": 11, "maxItems": 11,
+                    "type": "array",
+                    "minItems": 11,
+                    "maxItems": 11,
                     "items": {
-                      "type": "object", "required": ["source", "target", "status"], "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "source",
+                        "target",
+                        "status"
+                      ],
+                      "additionalProperties": false,
                       "properties": {
-                        "source": { "type": "string" },
-                        "target": { "type": "string" },
-                        "status": { "enum": ["CANDIDATE_ONLY", "EVIDENCE_UNAVAILABLE", "USED", "INACTIVE"] }
+                        "source": {
+                          "type": "string"
+                        },
+                        "target": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "CANDIDATE_ONLY",
+                            "EVIDENCE_UNAVAILABLE",
+                            "USED",
+                            "INACTIVE"
+                          ]
+                        }
                       }
                     }
                   },
-                  "issues": { "type": "array", "items": { "type": "object" } },
-                  "cif": {
-                    "type": ["array", "null"], "minItems": 3, "maxItems": 3,
-                    "description": "AD、其他病因痴呆、无事件",
-                    "items": { "type": "number", "minimum": 0, "maximum": 1 }
+                  "issues": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
                   },
-                  "explanation": { "type": ["object", "null"] },
-                  "blockers": { "type": "array", "items": { "type": "string" } },
-                  "binding": { "type": "object" },
-                  "example": { "enum": ["before-index", "unknown-availability"] },
-                  "snapshotSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+                  "cif": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3,
+                    "description": "AD、其他病因痴呆、无事件",
+                    "items": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  },
+                  "explanation": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "blockers": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "binding": {
+                    "type": "object"
+                  },
+                  "example": {
+                    "enum": [
+                      "before-index",
+                      "unknown-availability"
+                    ]
+                  },
+                  "snapshotSha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
                 },
                 "additionalProperties": false,
                 "allOf": [
                   {
-                    "if": { "properties": { "status": { "const": "COMPUTED_CONSTRUCTED" } } },
-                    "then": { "required": ["example", "snapshotSha256"], "properties": { "cif": { "type": "array" }, "explanation": { "type": "object" } } },
-                    "else": { "properties": { "cif": { "type": "null" }, "explanation": { "type": "null" } } }
+                    "if": {
+                      "properties": {
+                        "status": {
+                          "const": "COMPUTED_CONSTRUCTED"
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "example",
+                        "snapshotSha256"
+                      ],
+                      "properties": {
+                        "cif": {
+                          "type": "array"
+                        },
+                        "explanation": {
+                          "type": "object"
+                        }
+                      }
+                    },
+                    "else": {
+                      "properties": {
+                        "cif": {
+                          "type": "null"
+                        },
+                        "explanation": {
+                          "type": "null"
+                        }
+                      }
+                    }
                   }
                 ]
               }
@@ -14902,7 +18906,9 @@
             "type": "string"
           },
           "archiveType": {
-            "enum": ["CARE"],
+            "enum": [
+              "CARE"
+            ],
             "description": "医生新建普通档案时传 CARE。省略用于兼容测试建档及编辑已有档案。用途在创建后固定。"
           }
         },
@@ -14916,18 +18922,55 @@
         "type": "object",
         "description": "同一次访视的选填资料。缺失保留为空。",
         "properties": {
-          "ageYears": { "type": ["number", "null"], "minimum": 0, "maximum": 120 },
-          "educationYears": { "type": ["number", "null"], "minimum": 0, "maximum": 40 },
-          "cdrGlobal": { "type": ["number", "null"], "minimum": 0, "maximum": 3 },
-          "adasCog13": { "type": ["number", "null"], "minimum": 0, "maximum": 85 },
-          "faqTotal": { "type": ["number", "null"], "minimum": 0, "maximum": 30 }
+          "ageYears": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 120
+          },
+          "educationYears": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 40
+          },
+          "cdrGlobal": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 3
+          },
+          "adasCog13": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 85
+          },
+          "faqTotal": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 30
+          }
         },
         "additionalProperties": false
       },
       "Visit": {
         "type": "object",
         "properties": {
-          "modelInputs": { "$ref": "#/components/schemas/VisitModelInputs" },
+          "modelInputs": {
+            "$ref": "#/components/schemas/VisitModelInputs"
+          },
           "visitCode": {
             "type": "string",
             "minLength": 1,
@@ -15505,6 +19548,15 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "sex": {
+            "type": "string",
+            "enum": [
+              "FEMALE",
+              "MALE",
+              "OTHER",
+              "UNKNOWN"
+            ]
           }
         },
         "required": [
@@ -15797,7 +19849,13 @@
       "PatientResearchSummary": {
         "type": "object",
         "properties": {
-          "publishedMessage": { "type": ["string", "null"], "maxLength": 1000 },
+          "publishedMessage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
+          },
           "subjectId": {
             "type": [
               "integer",
@@ -15828,28 +19886,16 @@
               "CONFIRMED"
             ]
           },
-          "summary": {
-            "type": "string"
-          },
-          "notice": {
-            "type": "string"
-          },
-          "researchUseOnly": {
-            "type": "boolean"
-          },
-          "limitations": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         },
         "required": [
-          "state",
-          "summary",
-          "notice",
-          "researchUseOnly",
-          "limitations"
+          "state"
         ],
         "additionalProperties": false
       },
@@ -16077,7 +20123,9 @@
       "VisitResult": {
         "type": "object",
         "properties": {
-          "modelInputs": { "$ref": "#/components/schemas/VisitModelInputs" },
+          "modelInputs": {
+            "$ref": "#/components/schemas/VisitModelInputs"
+          },
           "id": {
             "type": "integer",
             "minimum": 1
@@ -16132,7 +20180,9 @@
       "VisitCorrection": {
         "type": "object",
         "properties": {
-          "modelInputs": { "$ref": "#/components/schemas/VisitModelInputs" },
+          "modelInputs": {
+            "$ref": "#/components/schemas/VisitModelInputs"
+          },
           "visitDate": {
             "type": "string",
             "format": "date",
@@ -16177,7 +20227,9 @@
       "VisitVersion": {
         "type": "object",
         "properties": {
-          "modelInputs": { "$ref": "#/components/schemas/VisitModelInputs" },
+          "modelInputs": {
+            "$ref": "#/components/schemas/VisitModelInputs"
+          },
           "id": {
             "type": "integer",
             "minimum": 1
@@ -18722,6 +22774,1268 @@
           "subjectCode",
           "alias",
           "events"
+        ],
+        "additionalProperties": false
+      },
+      "ResearchProjectMember": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "username": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "memberRole": {
+            "type": "string",
+            "enum": [
+              "RESEARCHER",
+              "DOCTOR",
+              "ADMIN"
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "userId",
+          "username",
+          "displayName",
+          "memberRole",
+          "active"
+        ],
+        "additionalProperties": false
+      },
+      "ResearchProject": {
+        "type": "object",
+        "properties": {
+          "projectCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "SUSPENDED",
+              "ARCHIVED",
+              "REVIEW_REQUIRED"
+            ]
+          },
+          "ethicsRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approvalExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "approvalValid": {
+            "type": "boolean"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResearchProjectMember"
+            }
+          },
+          "approvedGrants": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reviewRequiredGrants": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "projectCode",
+          "name",
+          "status",
+          "ethicsRef",
+          "approvalExpiresAt",
+          "approvalValid",
+          "members",
+          "approvedGrants",
+          "reviewRequiredGrants"
+        ],
+        "additionalProperties": false
+      },
+      "ResearchProjectRequest": {
+        "type": "object",
+        "properties": {
+          "projectCode": {
+            "type": "string",
+            "maxLength": 50
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 150
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "SUSPENDED",
+              "ARCHIVED",
+              "REVIEW_REQUIRED"
+            ]
+          },
+          "ethicsRef": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 150
+          },
+          "approvalExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        },
+        "required": [
+          "projectCode",
+          "name",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "ResearchProjectMemberRequest": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "memberRole": {
+            "type": "string",
+            "enum": [
+              "RESEARCHER",
+              "DOCTOR",
+              "ADMIN"
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "additionalProperties": false
+      },
+      "ResearchProjectRevalidation": {
+        "type": "object",
+        "properties": {
+          "approved": {
+            "type": "integer"
+          },
+          "reviewRequired": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "approved",
+          "reviewRequired"
+        ],
+        "additionalProperties": false
+      },
+      "ValidationGrantPreviewRequest": {
+        "type": "object",
+        "properties": {
+          "projectCode": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{0,49}$"
+          },
+          "subjectCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "researcherUsernames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "authorizationRef": {
+            "type": "string",
+            "maxLength": 150
+          }
+        },
+        "required": [
+          "projectCode",
+          "authorizationRef"
+        ],
+        "additionalProperties": false
+      },
+      "ValidationGrantBatchRequest": {
+        "type": "object",
+        "properties": {
+          "projectCode": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{0,49}$"
+          },
+          "subjectCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "researcherUsernames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "authorizationRef": {
+            "type": "string",
+            "maxLength": 150
+          },
+          "previewHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "projectCode",
+          "authorizationRef",
+          "previewHash"
+        ],
+        "additionalProperties": false
+      },
+      "ValidationGrantPreviewCase": {
+        "type": "object",
+        "properties": {
+          "subjectId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "subjectCode": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          },
+          "identityConfirmed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ValidationGrantPreviewResearcher": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "username": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          }
+        }
+      },
+      "ValidationGrantPreview": {
+        "type": "object",
+        "properties": {
+          "previewHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "projectCode": {
+            "type": "string"
+          },
+          "authorizationRef": {
+            "type": "string"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationGrantPreviewCase"
+            }
+          },
+          "researchers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationGrantPreviewResearcher"
+            }
+          },
+          "selectedResearchers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationGrantPreviewResearcher"
+            }
+          },
+          "caseCount": {
+            "type": "integer"
+          },
+          "patientCount": {
+            "type": "integer"
+          },
+          "researcherCount": {
+            "type": "integer"
+          },
+          "newCount": {
+            "type": "integer"
+          },
+          "existingCount": {
+            "type": "integer"
+          },
+          "skippedCount": {
+            "type": "integer"
+          },
+          "unconfirmedIdentityGroups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "alias": {
+                  "type": "string"
+                },
+                "subjectCodes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "subjectCode": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "username": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "previewHash",
+          "projectCode",
+          "authorizationRef",
+          "cases",
+          "researchers",
+          "selectedResearchers",
+          "caseCount",
+          "patientCount",
+          "researcherCount",
+          "newCount",
+          "existingCount",
+          "skippedCount",
+          "unconfirmedIdentityGroups",
+          "issues"
+        ]
+      },
+      "ValidationGrantBatchResult": {
+        "type": "object",
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "projectCode": {
+            "type": "string"
+          },
+          "authorizationRef": {
+            "type": "string"
+          },
+          "previewHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "caseCount": {
+            "type": "integer"
+          },
+          "patientCount": {
+            "type": "integer"
+          },
+          "researcherCount": {
+            "type": "integer"
+          },
+          "createdCount": {
+            "type": "integer"
+          },
+          "existingCount": {
+            "type": "integer"
+          },
+          "skippedCount": {
+            "type": "integer"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "subjectCode": {
+                  "type": "string"
+                },
+                "researcher": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "batchId",
+          "replayed",
+          "projectCode",
+          "authorizationRef",
+          "previewHash",
+          "caseCount",
+          "patientCount",
+          "researcherCount",
+          "createdCount",
+          "existingCount",
+          "skippedCount",
+          "rows",
+          "createdAt"
+        ]
+      },
+      "ResearchCohortCriteria": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "minAdRisk": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxAdRisk": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "includeStatuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "excludeStatuses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "includeOutcomes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "excludeOutcomes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "followUpDueOnly": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResearchCohortDraftRequest": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "criteria": {
+            "$ref": "#/components/schemas/ResearchCohortCriteria"
+          }
+        },
+        "required": [
+          "name",
+          "criteria"
+        ]
+      },
+      "ResearchCohortProject": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "projectCode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "approvalExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "approvedEnrollments": {
+            "type": "integer"
+          }
+        }
+      },
+      "ResearchCohortPreviewCase": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "caseCode": {
+            "type": "string"
+          },
+          "predictionStatus": {
+            "type": "string"
+          },
+          "outcome24m": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "indexDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "followUpDue": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResearchCohortPreview": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "projectCode": {
+            "type": "string"
+          },
+          "projectName": {
+            "type": "string"
+          },
+          "caseCount": {
+            "type": "integer"
+          },
+          "knownOutcomeCount": {
+            "type": "integer"
+          },
+          "unknownCount": {
+            "type": "integer"
+          },
+          "followUpDueCount": {
+            "type": "integer"
+          },
+          "criteria": {
+            "$ref": "#/components/schemas/ResearchCohortCriteria"
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResearchCohortPreviewCase"
+            }
+          }
+        }
+      },
+      "ResearchCohortVersion": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "projectCode": {
+            "type": "string"
+          },
+          "versionNo": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "criteria": {
+            "$ref": "#/components/schemas/ResearchCohortCriteria"
+          },
+          "previewCaseCount": {
+            "type": "integer"
+          },
+          "frozenCaseCount": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "createdBy": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "frozenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "ResearchCohortCompletenessCase": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "caseCode": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "followUpDue": {
+            "type": "boolean"
+          },
+          "lossReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ResearchCohortCompleteness": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "projectCode": {
+            "type": "string"
+          },
+          "cohortId": {
+            "type": "string"
+          },
+          "cohortVersion": {
+            "type": "integer"
+          },
+          "eligible": {
+            "type": "integer"
+          },
+          "knownOutcome": {
+            "type": "integer"
+          },
+          "unknown": {
+            "type": "integer"
+          },
+          "followUpDue": {
+            "type": "integer"
+          },
+          "lostByReason": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResearchCohortCompletenessCase"
+            }
+          }
+        }
+      },
+      "ValidationComparisonRequest": {
+        "type": "object",
+        "required": [
+          "project",
+          "leftArtifactSha256",
+          "rightArtifactSha256"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "project": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{0,49}$"
+          },
+          "leftArtifactSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "rightArtifactSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      },
+      "ValidationComparison": {
+        "type": "object",
+        "required": [
+          "project",
+          "includedCases",
+          "left",
+          "right",
+          "notice"
+        ],
+        "properties": {
+          "project": {
+            "type": "string",
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{0,49}$"
+          },
+          "includedCases": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000
+          },
+          "left": {
+            "$ref": "#/components/schemas/ValidationReport"
+          },
+          "right": {
+            "$ref": "#/components/schemas/ValidationReport"
+          },
+          "notice": {
+            "type": "string"
+          }
+        }
+      },
+      "ValidationWorkflowEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "fromStatus",
+          "toStatus",
+          "action",
+          "actorId",
+          "actorName",
+          "comment",
+          "nextRole",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fromStatus": {
+            "type": "string"
+          },
+          "toStatus": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "actorId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "actorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nextRole": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ValidationWorkflow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "enrollmentId",
+          "project",
+          "subjectCode",
+          "status",
+          "history"
+        ],
+        "properties": {
+          "enrollmentId": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "subjectCode": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PENDING_ADMIN",
+              "AUTHORIZED",
+              "IN_ANALYSIS",
+              "REPORTED",
+              "DOCTOR_REVIEW",
+              "CLOSED",
+              "RETURNED",
+              "REVOKED"
+            ]
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ValidationWorkflowEvent"
+            }
+          }
+        }
+      },
+      "ValidationWorkflowTransition": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "SUBMIT",
+              "AUTHORIZE",
+              "START",
+              "REPORT",
+              "START_REVIEW",
+              "CLOSE",
+              "RETURN",
+              "REVOKE"
+            ]
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          }
+        }
+      },
+      "ValidationWorkflowTodo": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "enrollmentId",
+          "project",
+          "subjectCode",
+          "alias",
+          "status",
+          "nextAction",
+          "updatedAt"
+        ],
+        "properties": {
+          "enrollmentId": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "subjectCode": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "nextAction": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PatientIndexSubject": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "subjectId",
+          "subjectCode",
+          "alias",
+          "status",
+          "patientId",
+          "patientCode"
+        ],
+        "properties": {
+          "subjectId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "subjectCode": {
+            "type": "string"
+          },
+          "alias": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "patientId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "patientCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PatientMaster": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "patientId",
+          "patientCode",
+          "displayName",
+          "status",
+          "subjectCount",
+          "createdAt"
+        ],
+        "properties": {
+          "patientId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "patientCode": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subjectCount": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PatientMergeOperation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mergeId",
+          "patientId",
+          "reason",
+          "operatorId",
+          "createdAt",
+          "rolledBack",
+          "members"
+        ],
+        "properties": {
+          "mergeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "patientId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "operatorId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rolledBack": {
+            "type": "boolean"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PatientMergeMember"
+            }
+          }
+        }
+      },
+      "PatientMergeMember": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "subjectId",
+          "previousPatientId"
+        ],
+        "properties": {
+          "subjectId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "previousPatientId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "PatientMergeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "subjectIds",
+          "displayName",
+          "reason"
+        ],
+        "properties": {
+          "subjectIds": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "displayName": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 500
+          }
+        }
+      },
+      "PatientMergeRollbackRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 500
+          }
+        }
+      },
+      "PatientMergeResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "patientId",
+          "patientCode",
+          "displayName",
+          "mergeId",
+          "subjectIds"
+        ],
+        "properties": {
+          "patientId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "patientCode": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "mergeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "subjectIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
+      },
+      "NotificationItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "detail",
+          "target",
+          "createdAt",
+          "readAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "NotificationPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "unread",
+          "items"
+        ],
+        "properties": {
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationItem"
+            }
+          }
+        }
+      },
+      "SubjectObservation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "subjectId": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date"
+          },
+          "source": {
+            "type": "string"
+          },
+          "missingReason": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "subjectId",
+          "name",
+          "observedAt",
+          "version",
+          "current"
         ],
         "additionalProperties": false
       }

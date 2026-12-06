@@ -163,6 +163,9 @@ public class SubjectService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "alias 不能为空");
         }
         subject.changeAlias(alias);
+        if (request.sex() != null && !request.sex().isBlank()) {
+            subject.changeSex(request.sex());
+        }
         if (request.status() != null && !request.status().isBlank()) {
             subject.changeStatus(parseStatus(request.status()));
         }

@@ -72,7 +72,7 @@ class ResearchTableAssessmentService {
                 String reviewStatus, Long reviewedBy, Instant reviewedAt, String reviewComment) {}
 
     record ReviewQueue(List<Task> items, long total, int page, int pageSize) {}
-    record PatientPublication(boolean published, String message) {}
+    record PatientPublication(boolean published, String message, String templateCode, Instant publishedAt) {}
     record SnapshotOption(long snapshotId, Long taskId, String hostSyncStatus,
                           boolean compatible, String compatibilityMessage, String modelKey, String dataScope) {}
     record Registration(long snapshotId, String hostSyncStatus) {}
@@ -119,6 +119,7 @@ class ResearchTableAssessmentService {
     private final ResearchTaskLease lease;
     private final QualityCheckService qualityChecks;
     private final CurrentArchiveQuality archiveQuality;
+    private final PatientConclusionTemplateService conclusionTemplates;
     private final AuditService audit;
     private final Clock clock;
     @Value("${research.table.test-fixtures-enabled:false}")
@@ -132,7 +133,8 @@ class ResearchTableAssessmentService {
             ResearchTableProtocol protocol, ResearchModelIdentity modelIdentity,
             ResearchTaskLease lease, QualityCheckService qualityChecks, AuditService audit, Clock clock,
             ControlledResearchCompletion controlledCompletion,
-            CurrentArchiveQuality archiveQuality) {
+            CurrentArchiveQuality archiveQuality,
+            PatientConclusionTemplateService conclusionTemplates) {
         this.jdbc = jdbc;
         transaction = new TransactionTemplate(manager);
         this.idempotency = idempotency;
@@ -145,6 +147,7 @@ class ResearchTableAssessmentService {
         this.lease = lease;
         this.qualityChecks = qualityChecks;
         this.archiveQuality = archiveQuality;
+        this.conclusionTemplates = conclusionTemplates;
         this.audit = audit;
         this.clock = clock;
     }
@@ -1022,17 +1025,32 @@ class ResearchTableAssessmentService {
 
     List<SnapshotOption> snapshots(long subjectId, AppUserPrincipal principal) {
         requireResearchRole(principal);
-        if (!access.canReadRawScores(principal, subjectId)) {
+        if (!access.canView(principal, subjectId)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
         return jdbc.query("""
                 SELECT s.id,s.request_json,s.model_json,s.host_sync_status,s.data_scope,t.id AS task_id
                 FROM research_table_snapshot s LEFT JOIN research_table_task t ON t.snapshot_id=s.id
-                WHERE s.subject_id=? AND (s.authorized_user_id=? OR (
-                  ? AND s.doctor_handoff=TRUE AND t.id IS NULL AND EXISTS (
+                WHERE s.subject_id=? AND (
+                  s.authorized_user_id=?
+                  OR (? AND s.doctor_handoff=TRUE AND t.id IS NULL AND EXISTS (
                     SELECT 1 FROM subject_permission p WHERE p.subject_id=s.subject_id
-                    AND p.user_id=? AND p.permission_type IN ('VIEW','MANAGE'))))
-                  AND (s.data_scope='CONSTRUCTED_VALIDATION' OR (? AND s.data_scope='CONTROLLED_RESEARCH'))
+                    AND p.user_id=? AND p.permission_type IN ('VIEW','MANAGE')))
+                  OR (? AND EXISTS (
+                    SELECT 1 FROM validation_cohort_enrollment vge
+                    JOIN research_project vp ON vp.project_code=vge.project_code
+                    JOIN research_project_member vm ON vm.project_code=vge.project_code
+                      AND vm.user_id=vge.researcher_id AND vm.active=TRUE
+                    JOIN patient_consent_record vc ON vc.subject_id=vge.subject_id AND vc.research_use=TRUE
+                      AND vc.id=(SELECT latest.id FROM patient_consent_record latest
+                                WHERE latest.subject_id=vge.subject_id
+                                ORDER BY latest.recorded_at DESC, latest.id DESC LIMIT 1)
+                    WHERE vge.subject_id=s.subject_id AND vge.researcher_id=?
+                      AND vge.review_status='APPROVED' AND vp.status='ACTIVE'
+                      AND vp.approval_expires_at IS NOT NULL
+                      AND vp.approval_expires_at >= CURRENT_DATE))
+                )
+                AND (s.data_scope='CONSTRUCTED_VALIDATION' OR (? AND s.data_scope='CONTROLLED_RESEARCH'))
                 ORDER BY s.id
                 """, (row, index) -> {
                     try {
@@ -1056,6 +1074,7 @@ class ResearchTableAssessmentService {
                         throw new BusinessException(ErrorCode.RESEARCH_UNAVAILABLE, "冻结研究快照配置无效");
                     }
                 }, subjectId, principal.userId(), principal.roleCodes().contains("RESEARCHER"), principal.userId(),
+                principal.roleCodes().contains("RESEARCHER"), principal.userId(),
                 controlledAdmissionEnabled).stream().filter(java.util.Objects::nonNull).toList();
     }
 
@@ -1258,11 +1277,76 @@ class ResearchTableAssessmentService {
         }
         // Only the execution that still owns the task may write its terminal state. A slow
         // attempt that was overtaken by a retry must not overwrite the newer outcome.
-        jdbc.update("""
+        int updated = jdbc.update("""
                 UPDATE research_table_task
                 SET status=?,error_code=?,result_json=?,executor_id=NULL,lease_expires_at=NULL,updated_at=?
                 WHERE id=? AND status='RUNNING' AND execution_id=?
                 """, status, code, result, Timestamp.from(clock.instant()), taskId, executionId);
+        if (updated == 1 && "COMPLETED".equals(status) && result != null) {
+            recordValidationPrediction(snapshot, result);
+        }
+    }
+
+    /**
+     * Index a completed prediction by subject + artifact so a validation cohort can
+     * hold the same case under multiple model versions. This is deliberately
+     * idempotent: retries and re-submissions may reach the same terminal task.
+     */
+    private void recordValidationPrediction(Snapshot snapshot, String result) {
+        recordValidationPrediction(snapshot.binding().subjectId(), snapshot.binding().snapshotId(),
+                snapshot.model(), result, snapshot.binding().inputSha256());
+    }
+
+    /**
+     * V42 migration backfill: completed tasks created before the prediction index existed
+     * still need to participate in validation cohorts. The operation is idempotent and is
+     * intentionally best-effort; a malformed historical result must not stop application
+     * startup or a new assessment.
+     */
+    public void backfillValidationPredictions() {
+        jdbc.query("""
+                SELECT s.subject_id,s.id,s.model_json,s.input_sha256,t.result_json
+                FROM research_table_task t
+                JOIN research_table_snapshot s ON s.id=t.snapshot_id
+                WHERE t.status='COMPLETED' AND t.result_json IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM validation_case_prediction p WHERE p.snapshot_id=s.id
+                  )
+                """, row -> {
+            try {
+                JsonNode model = protocol.parse(row.getString("model_json").getBytes(StandardCharsets.UTF_8));
+                recordValidationPrediction(row.getLong("subject_id"), row.getLong("id"),
+                        model, row.getString("result_json"), row.getString("input_sha256"));
+            } catch (IOException | RuntimeException ignored) {
+                // Keep the historical task visible even if its result cannot be indexed.
+            }
+        });
+    }
+
+    private void recordValidationPrediction(long subjectId, long snapshotId, JsonNode model,
+                                            String result, String inputSha256) {
+        try {
+            JsonNode parsed = protocol.parse(result.getBytes(StandardCharsets.UTF_8));
+            JsonNode probability = parsed.path("prediction").path("adCif24m");
+            String artifact = model.path("artifactSha256").asText(null);
+            if (!probability.isNumber() || artifact == null || !artifact.matches("[a-f0-9]{64}")) return;
+            BigDecimal risk = probability.decimalValue();
+            if (risk.signum() < 0 || risk.compareTo(BigDecimal.ONE) > 0) return;
+            boolean clinicalUse = parsed.path("clinicalUse").asBoolean(false);
+            jdbc.update("""
+                    INSERT INTO validation_case_prediction
+                        (subject_id,artifact_sha256,snapshot_id,risk,input_sha256,clinical_use,created_at)
+                    SELECT ?,?,?,?,?,?,?
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM validation_case_prediction
+                        WHERE subject_id=? AND artifact_sha256=? AND snapshot_id=?)
+                    """, subjectId, artifact, snapshotId, risk, inputSha256,
+                    clinicalUse, Timestamp.from(clock.instant()),
+                    subjectId, artifact, snapshotId);
+        } catch (IOException | RuntimeException ignored) {
+            // A prediction index is supporting evidence. Never fail the task's terminal state
+            // because an optional validation index row could not be written.
+        }
     }
 
     private void validateControlledCompletion(Snapshot snapshot, ResearchTableClient.Reply reply) {
@@ -1361,6 +1445,11 @@ class ResearchTableAssessmentService {
     }
 
     ReviewQueue reports(String status, int page, int pageSize, String dataScope, Long subjectId, AppUserPrincipal principal) {
+        return reports(status, page, pageSize, dataScope, subjectId, null, principal);
+    }
+
+    ReviewQueue reports(String status, int page, int pageSize, String dataScope, Long subjectId,
+                        String publication, AppUserPrincipal principal) {
         ReportScope scope = reportScope(principal);
         int safePage = Math.max(1, page);
         int safeSize = Math.max(1, Math.min(100, pageSize));
@@ -1371,13 +1460,24 @@ class ResearchTableAssessmentService {
         params.addAll(scope.params());
         if (dataScope != null) params.add(dataScope);
         if (subjectId != null) params.add(subjectId);
+        String publicationFilter = "";
+        if ("UNSIGNED".equalsIgnoreCase(publication)) {
+            publicationFilter = """
+                     AND t.status='COMPLETED' AND t.review_status='CONFIRMED'
+                     AND NOT EXISTS (
+                       SELECT 1 FROM patient_research_publication p
+                       WHERE p.task_id=t.id AND p.action='PUBLISHED'
+                         AND p.id=(SELECT MAX(p2.id) FROM patient_research_publication p2 WHERE p2.task_id=t.id)
+                     )
+                    """;
+        }
         String from = """
                 FROM research_table_task t
                 JOIN research_table_snapshot s ON s.id=t.snapshot_id
                 JOIN subject sub ON sub.id=s.subject_id
                 WHERE 1=1
                 """ + statusFilter + scope.filter() + (dataScope == null ? "" : " AND s.data_scope=?")
-                        + (subjectId == null ? "" : " AND s.subject_id=?");
+                        + (subjectId == null ? "" : " AND s.subject_id=?") + publicationFilter;
         Long total = jdbc.queryForObject("SELECT COUNT(*) " + from, Long.class, params.toArray());
         String select = """
                 SELECT t.id,t.snapshot_id,t.run_id,t.status,t.error_code,t.result_json,t.created_at,t.updated_at,
@@ -1427,9 +1527,18 @@ class ResearchTableAssessmentService {
     }
 
     PatientPublication changePublication(long id, String message, boolean publish, AppUserPrincipal actor) {
+        return changePublication(id, null, message, publish, actor);
+    }
+
+    PatientPublication changePublication(long id, String templateCode, String message, boolean publish,
+            AppUserPrincipal actor) {
         String text = message == null ? "" : message.strip();
         if (publish && (text.isEmpty() || text.length() > 1000)) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "患者说明须填写 1 至 1000 个字符");
+        }
+        String code = templateCode == null ? null : templateCode.strip();
+        if (publish) {
+            conclusionTemplates.requireActive(code);
         }
         return transaction.execute(ignored -> {
             requireReviewRole(actor);
@@ -1439,15 +1548,23 @@ class ResearchTableAssessmentService {
                 throw new BusinessException(ErrorCode.TASK_STATE_CONFLICT, "请先确认本次医生复核");
             }
             var previous = lastPublication(id);
-            var next = new PatientPublication(publish, publish ? text : null);
-            if (!previous.equals(next)) {
-                jdbc.update("""
-                        INSERT INTO patient_research_publication(task_id,actor_id,action,message,recorded_at)
-                        VALUES(?,?,?,?,CURRENT_TIMESTAMP)
-                        """, id, actor.userId(), publish ? "PUBLISHED" : "WITHDRAWN", next.message());
-                audit.recordQuietly(actor.userId(), publish ? "PATIENT_SUMMARY_PUBLISHED" : "PATIENT_SUMMARY_WITHDRAWN",
-                        "taskId=" + id);
+            String nextCode = publish ? code : null;
+            String nextMessage = publish ? text : null;
+            boolean unchanged = previous.published() == publish
+                    && java.util.Objects.equals(previous.message(), nextMessage)
+                    && java.util.Objects.equals(previous.templateCode(), nextCode);
+            if (unchanged) {
+                return previous;
             }
+            var next = new PatientPublication(publish, nextMessage, nextCode,
+                    publish ? clock.instant() : null);
+            jdbc.update("""
+                    INSERT INTO patient_research_publication(task_id,actor_id,action,message,template_code,recorded_at)
+                    VALUES(?,?,?,?,?,?)
+                    """, id, actor.userId(), publish ? "PUBLISHED" : "WITHDRAWN", next.message(),
+                    next.templateCode(), Timestamp.from(clock.instant()));
+            audit.recordQuietly(actor.userId(), publish ? "PATIENT_SUMMARY_PUBLISHED" : "PATIENT_SUMMARY_WITHDRAWN",
+                    "taskId=" + id + (next.templateCode() == null ? "" : " template=" + next.templateCode()));
             return next;
         });
     }
@@ -1463,9 +1580,15 @@ class ResearchTableAssessmentService {
 
     private PatientPublication lastPublication(long id) {
         return jdbc.query("""
-                SELECT action,message FROM patient_research_publication WHERE task_id=? ORDER BY id DESC LIMIT 1
-                """, (row, index) -> new PatientPublication("PUBLISHED".equals(row.getString(1)), row.getString(2)), id)
-                .stream().findFirst().orElseGet(() -> new PatientPublication(false, null));
+                SELECT action,message,template_code,recorded_at FROM patient_research_publication
+                WHERE task_id=? ORDER BY id DESC LIMIT 1
+                """, (row, index) -> new PatientPublication(
+                        "PUBLISHED".equals(row.getString(1)),
+                        row.getString(2),
+                        row.getString(3),
+                        "PUBLISHED".equals(row.getString(1)) && row.getTimestamp(4) != null
+                                ? row.getTimestamp(4).toInstant() : null), id)
+                .stream().findFirst().orElseGet(() -> new PatientPublication(false, null, null, null));
     }
 
     /** Research results that belong to one subject, readable by the treating doctor as well. */

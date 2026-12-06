@@ -9,10 +9,13 @@ import org.springframework.web.bind.annotation.*;
 public class ValidationCohortController {
     private final ValidationCohortService service;
     private final ValidationReportService reports;
+    private final ValidationWorkflowService workflow;
 
-    public ValidationCohortController(ValidationCohortService service, ValidationReportService reports) {
+    public ValidationCohortController(ValidationCohortService service, ValidationReportService reports,
+                                      ValidationWorkflowService workflow) {
         this.service = service;
         this.reports = reports;
+        this.workflow = workflow;
     }
 
     @GetMapping("/api/research/validation-cohort/report")
@@ -25,6 +28,29 @@ public class ValidationCohortController {
     public Envelope<?> runReport(@RequestBody ValidationReportService.Scope scope,
                                  @AuthenticationPrincipal AppUserPrincipal actor) {
         return Envelope.success(reports.run(actor, scope));
+    }
+
+    @PostMapping("/api/research/validation-cohort/compare")
+    public Envelope<?> compare(@RequestBody ValidationReportService.ComparisonRequest request,
+                               @AuthenticationPrincipal AppUserPrincipal actor) {
+        return Envelope.success(reports.compare(actor, request));
+    }
+
+    @GetMapping("/api/research/validation-cohort/workflow/todos")
+    public Envelope<?> workflowTodos(@AuthenticationPrincipal AppUserPrincipal actor) {
+        return Envelope.success(workflow.todos(actor));
+    }
+
+    @GetMapping("/api/research/validation-cohort/{id}/workflow")
+    public Envelope<?> workflow(@PathVariable String id, @AuthenticationPrincipal AppUserPrincipal actor) {
+        return Envelope.success(workflow.view(actor, id));
+    }
+
+    @PostMapping("/api/research/validation-cohort/{id}/workflow")
+    public Envelope<?> transition(@PathVariable String id,
+                                  @RequestBody ValidationWorkflowService.Transition request,
+                                  @AuthenticationPrincipal AppUserPrincipal actor) {
+        return Envelope.success(workflow.transition(actor, id, request));
     }
 
     @GetMapping("/api/research/validation-cohort")

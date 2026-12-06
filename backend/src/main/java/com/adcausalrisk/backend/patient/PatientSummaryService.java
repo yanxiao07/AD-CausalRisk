@@ -8,7 +8,6 @@ import com.adcausalrisk.backend.common.ErrorCode;
 import com.adcausalrisk.backend.followup.FollowUpPlanRepository;
 import com.adcausalrisk.backend.followup.entity.FollowUpPlan;
 import com.adcausalrisk.backend.security.AppUserPrincipal;
-import com.adcausalrisk.backend.subject.SubjectPermissionRepository;
 import com.adcausalrisk.backend.subject.SubjectRepository;
 import com.adcausalrisk.backend.subject.entity.Subject;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -43,23 +42,23 @@ public class PatientSummaryService {
     private static final int MAX_EXTRA_LIMITATIONS = 2;
     private static final int MAX_LIMITATION_LENGTH = 120;
 
-    private final SubjectPermissionRepository permissionRepository;
     private final SubjectRepository subjectRepository;
     private final RiskAssessmentRepository assessmentRepository;
     private final FollowUpPlanRepository followUpRepository;
     private final ObjectMapper objectMapper;
+    private final PatientActiveSubjectService activeSubjects;
 
     public PatientSummaryService(
-            SubjectPermissionRepository permissionRepository,
             SubjectRepository subjectRepository,
             RiskAssessmentRepository assessmentRepository,
             FollowUpPlanRepository followUpRepository,
-            ObjectMapper objectMapper) {
-        this.permissionRepository = permissionRepository;
+            ObjectMapper objectMapper,
+            PatientActiveSubjectService activeSubjects) {
         this.subjectRepository = subjectRepository;
         this.assessmentRepository = assessmentRepository;
         this.followUpRepository = followUpRepository;
         this.objectMapper = objectMapper;
+        this.activeSubjects = activeSubjects;
     }
 
     /** De-identified summary; the only shape a PATIENT is allowed to receive. */
@@ -110,37 +109,7 @@ public class PatientSummaryService {
         if (!principal.roleCodes().contains("PATIENT")) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED, "仅患者本人可查看该摘要");
         }
-        List<Long> subjects = permissionRepository.findDistinctSubjectIdByUserId(principal.userId());
-        return subjects.isEmpty() ? null : pickSubject(subjects);
-    }
-
-    /**
-     * A patient normally holds exactly one subject. If a misconfiguration grants several, prefer
-     * the one with the most recent result (that is the report the patient cares about), then fall
-     * back to the smallest id so the answer stays deterministic.
-     *
-     * <p>Deliberately no {@code Map.entry(id, null)}: {@link java.util.Map#entry} rejects null
-     * values, and a bound subject that simply has no assessment yet would then throw NPE and turn a
-     * normal "no report yet" page into a 500.
-     */
-    private Long pickSubject(List<Long> boundSubjects) {
-        Long newestSubjectId = null;
-        Instant newestAt = null;
-        for (Long id : boundSubjects) {
-            RiskAssessment latest =
-                    assessmentRepository.findFirstBySubjectIdOrderByIdDesc(id).orElse(null);
-            if (latest == null || latest.getCreatedAt() == null) {
-                continue;
-            }
-            if (newestAt == null || latest.getCreatedAt().isAfter(newestAt)) {
-                newestSubjectId = id;
-                newestAt = latest.getCreatedAt();
-            }
-        }
-        if (newestSubjectId != null) {
-            return newestSubjectId;
-        }
-        return boundSubjects.stream().min(Long::compareTo).orElseThrow();
+        return activeSubjects.activeSubjectId(principal);
     }
 
     private AgentResult parse(RiskAssessment assessment) {

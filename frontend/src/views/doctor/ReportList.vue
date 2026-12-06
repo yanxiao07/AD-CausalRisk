@@ -128,6 +128,9 @@ const researchStatus = computed({
   get: () => reportStatuses.includes(route.query.status) ? route.query.status : 'ALL',
   set: status => router.replace({ query: { ...route.query, status: status === 'ALL' ? undefined : status } })
 })
+const publicationFilter = computed(() =>
+  route.query.publication === 'UNSIGNED' ? 'UNSIGNED' : ''
+)
 const researchLoading = ref(false)
 const researchError = ref('')
 const showSampleReportLink = computed(() => !doctorView.value && scope.value === CONTROLLED_RESEARCH && !researchLoading.value
@@ -167,7 +170,8 @@ async function loadResearchPage(target = researchPage.value) {
       status: researchStatus.value,
       page: target,
       pageSize: researchPageSize.value,
-      dataScope: doctorView.value ? undefined : scope.value
+      dataScope: doctorView.value ? undefined : scope.value,
+      publication: publicationFilter.value || undefined
     })
     if (seq !== researchSeq) return
     researchItems.value = Array.isArray(data?.items) ? data.items : []
@@ -193,10 +197,15 @@ function researchCif(row, key) {
 }
 
 function setScope(value) {
-  router.replace({ query: { dataScope: value === CONTROLLED_RESEARCH ? undefined : value } })
+  router.replace({
+    query: {
+      ...route.query,
+      dataScope: value === CONTROLLED_RESEARCH ? undefined : value
+    }
+  })
 }
 
-watch([scope, researchStatus], () => loadResearchPage(1), { immediate: true })
+watch([scope, researchStatus, publicationFilter], () => loadResearchPage(1), { immediate: true })
 </script>
 
 <style scoped>

@@ -5,6 +5,7 @@ import com.adcausalrisk.backend.common.BusinessException;
 import com.adcausalrisk.backend.common.ErrorCode;
 import com.adcausalrisk.backend.security.AppUserPrincipal;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,7 +23,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -70,8 +73,13 @@ class ValidationReportService {
             }
         }
     }
-    record Sample(String outcome, BigDecimal probability) {}
-    record BoundCase(String caseCode, String inputSha256, String indexDate, String observedDate, Sample sample) {}
+    record Sample(String outcome, BigDecimal probability, Double ageYears, String sex, Double mmse) {
+        Sample(String outcome, BigDecimal probability) {
+            this(outcome, probability, null, null, null);
+        }
+    }
+    record BoundCase(String caseCode, String inputSha256, String clinicalInputSha256,
+                     String indexDate, String observedDate, Sample sample) {}
     record FrozenSnapshot(String method, Scope scope, boolean synthetic, List<BoundCase> cases) {}
     record Bounds(double lower, double upper) {
         boolean valid() { return probability(lower) && probability(upper) && lower <= upper; }
@@ -80,13 +88,15 @@ class ValidationReportService {
         boolean valid() { return new Bounds(lower, upper).valid() && !denominatorMayBeZero && !denominatorAlwaysZero; }
     }
     record Metrics(Double knownSubsetBrier, Double knownSubsetAuc, double meanPrediction, Bounds brierBounds,
-                   RateBounds observedRateBounds, Bounds eceBounds, int knownCases, int unknownCases) {
+                   RateBounds observedRateBounds, Bounds eceBounds, int knownCases, int unknownCases,
+                   JsonNode extensions) {
         boolean valid(int count) {
             return knownCases >= 0 && knownCases <= count && unknownCases == count - knownCases
                     && (knownCases == 0 ? knownSubsetBrier == null : probability(knownSubsetBrier))
                     && (knownSubsetAuc == null || knownCases >= 2 && probability(knownSubsetAuc))
                     && probability(meanPrediction) && brierBounds != null && brierBounds.valid()
-                    && observedRateBounds != null && observedRateBounds.valid() && eceBounds != null && eceBounds.valid();
+                    && observedRateBounds != null && observedRateBounds.valid() && eceBounds != null && eceBounds.valid()
+                    && (extensions == null || extensions.isObject());
         }
     }
     record CalculatorReply(String status, String reason, Metrics metrics) {
@@ -98,6 +108,11 @@ class ValidationReportService {
     record Report(String id, String project, String artifactSha256, String snapshotSha256, Instant createdAt,
                   String method, int includedCases, String status, String reason, Metrics metrics,
                   String versionReviewState) {}
+    record ComparisonRequest(String project, String leftArtifactSha256, String rightArtifactSha256) {
+        Scope left() { return new Scope(project, leftArtifactSha256); }
+        Scope right() { return new Scope(project, rightArtifactSha256); }
+    }
+    record Comparison(String project, int includedCases, Report left, Report right, String notice) {}
     public Report latest(AppUserPrincipal actor, Scope scope) {
         scope.validate();
         return transaction.execute(status -> {
@@ -108,6 +123,38 @@ class ValidationReportService {
             // older immutable report. Use the same full snapshot identity as run().
             return find(actor, scope, sha256(write(snapshot)));
         });
+    }
+
+    public Comparison compare(AppUserPrincipal actor, ComparisonRequest request) {
+        if (request == null) throw new BusinessException(ErrorCode.VALIDATION_ERROR, "请选择两个模型版本");
+        request.left().validate();
+        request.right().validate();
+        if (request.leftArtifactSha256().equals(request.rightArtifactSha256())) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "请选择两个不同的模型版本");
+        }
+        // Compare the actual case bindings, not the full frozen-snapshot digest: the digest
+        // contains the artifact SHA, so requiring equal digests makes a legitimate comparison of
+        // two different artifacts impossible. The probability column is intentionally excluded.
+        FrozenSnapshot leftSnapshot = currentSnapshot(actor, request.left());
+        FrozenSnapshot rightSnapshot = currentSnapshot(actor, request.right());
+        if (leftSnapshot.cases().isEmpty() || rightSnapshot.cases().isEmpty()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "两个模型版本都需要先生成验证报告");
+        }
+        String leftBinding = caseBindings(leftSnapshot);
+        String rightBinding = caseBindings(rightSnapshot);
+        if (!leftBinding.equals(rightBinding)) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+                    "两个模型版本使用的病例、索引时点、输入快照或结局不一致，不能并排比较");
+        }
+        requireGrants(actor, request.left(), leftSnapshot.cases().stream().map(BoundCase::caseCode).toList());
+        requireGrants(actor, request.right(), rightSnapshot.cases().stream().map(BoundCase::caseCode).toList());
+        Report left = find(actor, request.left(), sha256(write(leftSnapshot)));
+        Report right = find(actor, request.right(), sha256(write(rightSnapshot)));
+        if (left == null || right == null) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "两个模型版本都需要先生成验证报告");
+        }
+        return new Comparison(request.project(), leftSnapshot.cases().size(), left, right,
+                "研究验证用途，非临床诊断；两个模型必须在同一批冻结病例上比较。");
     }
 
     public Report run(AppUserPrincipal actor, Scope scope) {
@@ -164,8 +211,10 @@ class ValidationReportService {
         var selected = cases.stream().filter(item -> scope.artifactSha256().equals(item.artifactSha256())
                 && item.adRisk() != null && item.inputSha256() != null && item.indexDate() != null).toList();
         var bound = selected.stream().map(item -> new BoundCase(item.caseCode(), item.inputSha256(),
+                item.clinicalInputSha256(),
                 item.indexDate().toString(), item.observedDate() == null ? null : item.observedDate().toString(),
-                new Sample(item.outcome24m(), item.adRisk().stripTrailingZeros()))).toList();
+                new Sample(item.outcome24m(), item.adRisk().stripTrailingZeros(),
+                        input(item, "age_years"), item.sex(), input(item, "mmse")))).toList();
         boolean synthetic = syntheticCare.enabled() && selected.stream().allMatch(item -> Boolean.FALSE.equals(item.clinicalUse()));
         return new FrozenSnapshot(METHOD, scope, synthetic, bound);
     }
@@ -188,12 +237,45 @@ class ValidationReportService {
         cohort.requireResearchUseStillGranted(ids);
     }
 
+    private static String caseBindings(FrozenSnapshot snapshot) {
+        StringBuilder value = new StringBuilder();
+        snapshot.cases().stream().sorted(java.util.Comparator.comparing(BoundCase::caseCode)).forEach(item -> {
+            Sample sample = item.sample();
+            value.append(item.caseCode()).append('|')
+                    .append(item.indexDate()).append('|')
+                    .append(item.clinicalInputSha256()).append('|')
+                    .append(item.observedDate() == null ? "" : item.observedDate()).append('|')
+                    .append(sample == null || sample.outcome() == null ? "" : sample.outcome()).append('\n');
+        });
+        return value.toString();
+    }
+
+    private Set<String> enrollmentIds(String reportId) {
+        String stored = jdbc.queryForObject(
+                "SELECT enrollment_ids_json FROM validation_cohort_report WHERE id=?", String.class, reportId);
+        try {
+            JsonNode values = mapper.readTree(stored);
+            Set<String> ids = new java.util.HashSet<>();
+            if (values != null && values.isArray()) {
+                values.forEach(value -> ids.add(value.asText()));
+            }
+            return ids;
+        } catch (IOException invalid) {
+            throw new IllegalStateException("Stored validation report case set is invalid", invalid);
+        }
+    }
+
     private Report find(AppUserPrincipal actor, Scope scope, String digest) {
         return jdbc.queryForList("""
                 SELECT report_json FROM validation_cohort_report
                 WHERE researcher_id=? AND project_code=? AND artifact_sha256=? AND snapshot_sha256=?
                 """, String.class, actor.userId(), scope.project(), scope.artifactSha256(), digest)
                 .stream().map(this::readReport).findFirst().orElse(null);
+    }
+
+    private static Double input(ValidationCohortService.Case item, String key) {
+        BigDecimal value = item.inputs().get(key);
+        return value == null ? null : value.doubleValue();
     }
 
     private CalculatorReply calculate(List<Sample> samples) {
@@ -209,13 +291,15 @@ class ValidationReportService {
                     stdin.write(write(samples));
                 }
                 try (var stdout = child.getInputStream()) {
-                    byte[] response = stdout.readNBytes(4097);
-                    if (response.length > 4096 || child.waitFor() != 0) throw unavailable();
+                    byte[] response = stdout.readNBytes(262145);
+                    if (response.length > 262144 || child.waitFor() != 0) throw unavailable();
                     return response;
                 }
             });
             Thread.startVirtualThread(exchange);
-            byte[] response = exchange.get(15, TimeUnit.SECONDS);
+            // The public contract permits up to 2,000 cases. A 700-case bootstrap run
+            // already takes ~15s, so the old 15s child timeout could never satisfy it.
+            byte[] response = exchange.get(120, TimeUnit.SECONDS);
             CalculatorReply result = mapper.readerFor(CalculatorReply.class)
                     .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
                             DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES,

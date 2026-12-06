@@ -62,6 +62,7 @@
         </div>
 
         <div class="topbar__right">
+          <NotificationBell />
           <span class="role-chip">{{ roleLabel }}</span>
 
           <el-dropdown trigger="click" @command="onCommand">
@@ -144,6 +145,7 @@ import {
 import { useUserStore } from '@/stores/user.js'
 import { logout } from '@/api/auth.js'
 import UserSettingsDialog from '@/components/user/UserSettingsDialog.vue'
+import NotificationBell from '@/components/common/NotificationBell.vue'
 import { applyPreferences, readLocalPreferences } from '@/utils/preferences.js'
 import { activeKeyOf, buildMenuItems } from './menuRegistry.js'
 

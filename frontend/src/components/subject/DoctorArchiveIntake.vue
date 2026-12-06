@@ -10,10 +10,11 @@
         <div class="fields two">
           <label>
             档案编号
-            <input v-model.trim="draft.code" autocomplete="off" maxlength="50" placeholder="例如 2026-001"
+            <input v-model.trim="draft.code" autocomplete="off" maxlength="50" placeholder="自动生成，可改为本院编号"
               required :disabled="busy || !!archive"
               :aria-invalid="!!errors.code" :aria-describedby="errors.code ? 'intake-code-error' : undefined"
               @input="clearError('code')" />
+            <span class="hint">系统已生成唯一编号；研究员按此编号检索，保存后也可在档案列表一键复制。</span>
             <span v-if="errors.code" id="intake-code-error" class="field-error">{{ errors.code }}</span>
           </label>
           <label>
@@ -22,6 +23,16 @@
               required :disabled="busy || !!archive" :aria-invalid="!!errors.alias"
               :aria-describedby="errors.alias ? 'intake-alias-error' : undefined" @input="clearError('alias')" />
             <span v-if="errors.alias" id="intake-alias-error" class="field-error">{{ errors.alias }}</span>
+          </label>
+          <label>
+            性别（可选）
+            <select v-model="draft.sex" :disabled="busy || !!archive" aria-label="性别">
+              <option value="">未提供</option>
+              <option value="FEMALE">女</option>
+              <option value="MALE">男</option>
+              <option value="OTHER">其他</option>
+              <option value="UNKNOWN">不详</option>
+            </select>
           </label>
         </div>
         <p v-if="archive" class="success">已建档 {{ archive.subjectCode }}</p>
@@ -155,6 +166,18 @@ import { featureFields, isValidFeatureValue } from './featureFields.js'
 import VisitModelInputFields from './VisitModelInputFields.vue'
 import { newVisitModelDraft, visitModelErrors, visitModelPayload } from './visitModelInputs.js'
 
+/**
+ * A doctor should not have to invent an identifier before the archive exists. Generate a readable,
+ * non-DEMO code that can be copied to the researcher; the doctor may still replace it with the
+ * hospital's own number.
+ */
+function generatedCareCode() {
+  const today = new Date()
+  const date = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`
+  const suffix = Math.random().toString(36).slice(2, 6).toUpperCase()
+  return `CARE-${date}-${suffix}`
+}
+
 const open = defineModel({ type: Boolean, default: false })
 const emit = defineEmits(['saved', 'view'])
 const form = ref(null)
@@ -166,7 +189,7 @@ const notice = ref('')
 const noticeError = ref(false)
 const quality = ref(null)
 const reportsOpen = ref(false)
-const draft = reactive({ code: '', alias: '' })
+const draft = reactive({ code: generatedCareCode(), alias: '', sex: '' })
 const visit = reactive({ date: '', source: '', mmse: '', moca: '', cdrSb: '', missingReason: '' })
 const modelInputs = ref(newVisitModelDraft())
 const codes = Object.keys(featureFields)
@@ -328,7 +351,7 @@ async function save(checkQuality) {
   try {
     if (!archive.value) {
       try {
-        archive.value = await createSubject({ subjectCode: draft.code, alias: draft.alias, status: 'ACTIVE', archiveType: 'CARE' })
+        archive.value = await createSubject({ subjectCode: draft.code, alias: draft.alias, status: 'ACTIVE', sex: draft.sex || null, archiveType: 'CARE' })
         emit('saved', archive.value)
       } catch (error) {
         noticeError.value = true
@@ -393,10 +416,10 @@ summary { cursor: pointer; min-height: 44px; align-content: center; }
 fieldset fieldset, details fieldset { padding: 0; border: 0; margin: 0; min-inline-size: 0; }
 .report-row { border-top: 1px solid var(--el-border-color-light); padding: 12px 0; }
 .report-row:last-child { padding-bottom: 4px; }
-.fields { display: grid; gap: 10px 14px; margin-bottom: 10px; }
+.fields { display: grid; gap: 10px 14px; margin-bottom: 10px; align-items: start; }
 .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .three, .report { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-label { display: grid; gap: 4px; font-weight: 500; color: var(--el-text-color-primary); }
+label { display: grid; align-content: start; gap: 4px; font-weight: 500; color: var(--el-text-color-primary); }
 input, select { box-sizing: border-box; min-width: 0; width: 100%; min-height: 44px; padding: 7px 10px; border: 1px solid var(--el-border-color); border-radius: 8px; color: var(--el-text-color-primary); background: var(--el-bg-color); font: inherit; }
 input:disabled, select:disabled { color: var(--el-text-color-regular); background: var(--el-fill-color-light); }
 [aria-invalid="true"] { border-color: var(--el-color-danger); }

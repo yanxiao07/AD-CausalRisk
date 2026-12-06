@@ -45,7 +45,8 @@ class SchemaMigrationTest {
     /**
      * Application tables. Starts from the 15 baseline tables (Design_Guide.md section 3) and grows
      * as follow-up migrations land new domains. V7 added {@code qc_audit_record}; V14 added
-     * {@code system_setting}; V21 added {@code model_release}.
+     * {@code system_setting}; V21 added {@code model_release}; V38 added research project master
+     * data and project members; V39 added patient conclusion templates.
      */
     private static final List<String> BASELINE_TABLES =
             List.of(
@@ -79,7 +80,13 @@ class SchemaMigrationTest {
                     "follow_up_response", "patient_research_publication",
                     "validation_cohort_enrollment", "validation_follow_up", "validation_cohort_report",
                     "patient_memo", "patient_flash_card",
-                    "patient_consent_record", "patient_card_draft_preview");
+                    "patient_consent_record", "patient_card_draft_preview",
+                    "research_project", "research_project_member", "patient_conclusion_template",
+                    "validation_grant_batch", "research_cohort_version", "research_cohort_case",
+                    "validation_case_prediction", "validation_workflow_event",
+                    "patient", "patient_merge_operation", "patient_merge_member",
+                    "notification", "audit_payload", "follow_up_batch_operation",
+                    "subject_observation");
 
     /** Flyway's own bookkeeping table; created by Flyway, not by V1. */
     private static final String FLYWAY_HISTORY_TABLE = "flyway_schema_history";
@@ -106,7 +113,8 @@ class SchemaMigrationTest {
                 .containsExactly(
                         "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17",
                         "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33",
-                        "34", "35", "36", "37");
+                        "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48",
+                        "49", "50", "51", "52");
     }
 
     /**
@@ -207,7 +215,7 @@ class SchemaMigrationTest {
 
     @Test
     void baselineDefinesExactlyTheExpectedTables() throws SQLException {
-        assertThat(BASELINE_TABLES).hasSize(36).doesNotHaveDuplicates();
+        assertThat(BASELINE_TABLES).hasSize(51).doesNotHaveDuplicates();
 
         assertThat(applicationTables())
                 .containsExactlyInAnyOrderElementsOf(
