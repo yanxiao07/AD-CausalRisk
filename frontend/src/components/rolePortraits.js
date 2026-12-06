@@ -1,4 +1,4 @@
-// The four role portraits, lifted verbatim from frontend/login-demo/index.html.
+// The four role portraits come from the original standalone login prototype in Git history.
 // Static, trusted project-owned SVG rendered with v-html so the component template
 // stays readable instead of inlining ~120 lines of paths.
 export const rolePortraits = 

@@ -7,7 +7,7 @@
 
 AD-CausalRisk 是面向阿尔茨海默病研究的协作平台。它把受试者建档、访视录入、资料质控、研究模型评估、医生复核和患者随访接在同一个工作流中。四角色软件流程已用人工档案完成端到端验证。预测和解释用于研究验证，真实病例准入与临床有效性另有独立要求。
 
-[快速开始](#快速开始) · [角色流程](#角色流程) · [系统架构](#系统架构) · [验证与升级](#验证与升级) · [文档与贡献](#文档与贡献)
+[快速开始](#快速开始) · [角色流程](#角色流程) · [用户指南](docs/User_Guide.md) · [期末录屏](#期末录屏) · [文档索引](docs/README.md)
 
 ## 角色流程
 
@@ -126,6 +126,12 @@ $env:RESEARCH_TABLE_TEST_TOKEN = Read-Host '研究宿主访问令牌' -MaskInput
 
 在管理员的「系统设置 → 评估服务配置」填写 `http://127.0.0.1:16301` 和同一令牌。打开「模型版本库」核对宿主的模型清单。研究员从「数据导入」生成已质控的七变量测试快照，再到「模型验证与更新 → 冻结快照与评估 → 测试样例」选择受试者与快照。任务和报告切换到「测试样例」查看。若暂时没有模型文件，可运行下节的合成 HTTP 验证。
 
+### 期末录屏
+
+已配置本机模型时，在 Windows 运行 `.\Start-AD-CausalRisk.cmd --validation-preview`，打开[本机录屏演练](http://localhost:5174/login)。临时库在进程退出后清空。
+
+用同一份人工档案串起医生建档、评估与复核，管理员发放账号，患者查看说明和处理复诊。研究员可用预先准备的人工快照展示计算与报告。保留画面中的档案、任务或报告编号，便于核对交接。详细点击路径见[用户指南](docs/User_Guide.md)。
+
 ## 验证与升级
 
 从仓库根目录运行以下命令。`verify` 使用独立 H2 测试库。Python HTTP 验证使用公开构造参数、独立测试库和环回端口，输出目录应为新目录。
@@ -149,7 +155,7 @@ Pop-Location
 
 | 范围 | 交付状态 |
 | --- | --- |
-| Java / Vue / Python | 当前 OpenAPI 183 个操作，迁移至 V53。Windows Java 全量 559 项、Python 全量 815 项、Vue 构建和 8 项模拟浏览器流程通过。远端结果见仓库 Actions。 |
+| Java / Vue / Python | 当前 OpenAPI 183 个操作，迁移至 V53。期末修复版通过 Windows Java 561 项和 Vue 构建，完成四角色 26 个浏览器入口的实测。最近一次 Python 全量 815 项通过。远端结果见仓库 Actions。 |
 | 数据库与角色联调 | H2 和隔离 MySQL 8.0.46 验证过升级、查询和持久化。Edge 用人工档案走过账号交接、CSV、实际 Python 推理、报告、发布、撤回及复诊。 |
 | 科研 | 已有七变量和十变量表格基线。当前解释展示同一次预测的输入贡献及局限。个人因果识别、图引导的预测增益和独立队列有效性仍需科研证据。 |
 | 医院与患者应用 | 真实回顾性病例需取得同次访视的原始来源、量表完成、独立质控及使用和执行许可。老年用户真机试用、医院号源、HIS、消息通知和正式部署仍待对应验收。 |
@@ -160,15 +166,7 @@ Pop-Location
 
 ## 文档与贡献
 
-| 入口 | 内容 |
-| --- | --- |
-| [用户指南](docs/User_Guide.md) | 四角色操作、测试资料到批量评估、备忘卡片和报告回读 |
-| [业务状态](docs/Business_Feature_Status.md) · [设计指南](docs/Design_Guide.md) | 角色、工作流、权限和兼容说明 |
-| [Java 后端](backend/README.md) · [Vue 前端](frontend/README.md) · [研究运行时](research_runtime/README.md) | 各模块的启动、配置、构建和调试 |
-| [生产部署](docs/Production_Deployment.md) · [docker-compose.yml](docker-compose.yml) | 容器拓扑、TLS、Cookie、备份恢复、Actuator 监控 |
-| [Java OpenAPI](contracts/java-business.target.openapi.json) · [研究宿主 OpenAPI](docs/contracts/research-table-agent.draft.openapi.json) · [集成契约](docs/Integration_Contract.md) | 接口、认证、数据范围和失败回执 |
-| [研究主线](docs/Research_Core_Principles.md) · [研究进展](docs/Research_Progress_and_Integration.md) · [受控资料准入](docs/Research_Host_Evidence_Admission.md) | 模型证据、适用边界和真实来源要求 |
-| [发布说明](docs/Release_Notes_v1.0.md) · [贡献指南](CONTRIBUTING.md) | 变更历史、分支和评审流程 |
+从[文档索引](docs/README.md)查找用户操作、开发与部署、研究证据和历史记录。提交变更前请查看[贡献指南](CONTRIBUTING.md)。
 
 ```text
 backend/          Spring Boot、Flyway、授权、任务和审计
