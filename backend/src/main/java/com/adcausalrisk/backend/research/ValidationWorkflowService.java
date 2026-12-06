@@ -326,7 +326,7 @@ public class ValidationWorkflowService {
                 SELECT COUNT(*) FROM validation_workflow_event e
                 WHERE e.enrollment_id=? AND e.action='START_REVIEW'
                   AND e.created_at >= COALESCE(
-                      (SELECT MIN(r.created_at) FROM validation_cohort_report r
+                      (SELECT MAX(r.created_at) FROM validation_cohort_report r
                        WHERE r.project_code=? AND r.enrollment_ids_json LIKE ?), e.created_at)
                 """, Integer.class, enrollmentId, project, "%\"" + enrollmentId + "\"%");
         return count != null && count > 0;
