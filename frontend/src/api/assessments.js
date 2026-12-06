@@ -75,9 +75,11 @@ export function listAssessments({
   subjectId = '',
   from = '',
   to = '',
-  sort = ''
+  sort = '',
+  managedOnly = false
 } = {}) {
   const params = { page, pageSize }
+  if (managedOnly) params.managedOnly = true
   if (reviewStatus) params.reviewStatus = reviewStatus
   if (riskLevel) params.riskLevel = riskLevel
   if (keyword) params.keyword = keyword

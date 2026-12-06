@@ -168,19 +168,19 @@ public class ResearchProjectService {
         for (EnrollmentRow row : rows) {
             Eligibility result = eligibility(normalized, row.subjectId(), row.researcherId());
             if (result.eligible()) {
-                jdbc.update("""
+                int updated = jdbc.update("""
                         UPDATE validation_cohort_enrollment
                         SET review_status='APPROVED',reviewed_by=?,reviewed_at=?,review_note=NULL,consent_record_id=?
-                        WHERE id=?
+                        WHERE id=? AND workflow_status NOT IN ('REVOKED','CLOSED') AND review_status <> 'REJECTED'
                         """, actor.userId(), LocalDateTime.now(clock), result.consentRecordId(), row.id());
-                approved++;
+                approved += updated;
             } else {
-                jdbc.update("""
+                int updated = jdbc.update("""
                         UPDATE validation_cohort_enrollment
                         SET review_status='REVIEW_REQUIRED',reviewed_by=?,reviewed_at=?,review_note=?
-                        WHERE id=?
+                        WHERE id=? AND workflow_status NOT IN ('REVOKED','CLOSED') AND review_status <> 'REJECTED'
                         """, actor.userId(), LocalDateTime.now(clock), limit(result.reason(), 500), row.id());
-                reviewRequired++;
+                reviewRequired += updated;
             }
         }
         audit.recordQuietly(actor.userId(), "VALIDATION_COHORT_REVALIDATED",

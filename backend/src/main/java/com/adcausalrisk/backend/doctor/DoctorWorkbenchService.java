@@ -122,7 +122,7 @@ public class DoctorWorkbenchService {
         all.sort(Comparator.comparing(Item::occurredAt,
                 Comparator.nullsLast(Comparator.reverseOrder())));
         return queue("pendingReview", "待复核结果", all, limit,
-                "/reviews?tab=research&status=PENDING");
+                "/reviews?tab=research&managedOnly=true&status=PENDING");
     }
 
     private Queue highRiskResearch(AppUserPrincipal user, String manage, int limit) {
@@ -140,7 +140,7 @@ public class DoctorWorkbenchService {
             if (item != null) high.add(item);
         }
         return queue("highRiskResearch", "高危研究复核", high, limit,
-                "/reviews?tab=research&status=PENDING&riskLevel=HIGH");
+                "/reviews?tab=research&managedOnly=true&status=PENDING&riskLevel=HIGH");
     }
 
     private Item researchReviewItem(ResultSet rs) throws SQLException {
@@ -176,7 +176,7 @@ public class DoctorWorkbenchService {
                 instant(rs.getTimestamp("created_at")),
                 "/reviews?tab=legacy&assessmentId=" + rs.getLong("assessment_id")), user.userId());
         return queue("highRiskLegacy", "高危旧规则复核", items, limit,
-                "/reviews?tab=legacy&status=PENDING&riskLevel=HIGH");
+                "/reviews?tab=legacy&managedOnly=true&status=PENDING&riskLevel=HIGH");
     }
 
     private Queue overdueFollowUps(AppUserPrincipal user, String manage, int limit) {
@@ -195,9 +195,9 @@ public class DoctorWorkbenchService {
                 "随访逾期",
                 rs.getString("purpose"),
                 instant(rs.getTimestamp("scheduled_at")),
-                "/followups?view=ALL&due=overdue"), todayStart, user.userId());
+                "/followups?view=ALL&due=overdue&managedOnly=true"), todayStart, user.userId());
         return queue("followUpOverdue", "随访逾期", items, limit,
-                "/followups?view=ALL&due=overdue");
+                "/followups?view=ALL&due=overdue&managedOnly=true");
     }
 
     private Queue qualityExceptions(AppUserPrincipal user, String manage, int limit) {

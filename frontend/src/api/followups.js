@@ -25,9 +25,11 @@ export function listFollowUpsPaged({
   from = '',
   to = '',
   sort = '',
-  dataScope
+  dataScope,
+  managedOnly = false
 } = {}) {
   const params = { page, pageSize }
+  if (managedOnly) params.managedOnly = true
   if (due) params.due = due
   if (status) params.status = status
   const sid = Number(subjectId)

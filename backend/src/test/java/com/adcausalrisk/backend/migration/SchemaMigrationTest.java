@@ -114,7 +114,35 @@ class SchemaMigrationTest {
                         "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17",
                         "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33",
                         "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48",
-                        "49", "50", "51", "52");
+                        "49", "50", "51", "52", "53");
+    }
+
+    @Test
+    void upgradingFromV52PreservesUnboundReports() {
+        String url = "jdbc:h2:mem:v53-upgrade-" + java.util.UUID.randomUUID()
+                + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1";
+        var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(url, "sa", "");
+        var legacy = new JdbcTemplate(source);
+        try {
+            org.flywaydb.core.Flyway.configure().dataSource(source).target("52").load().migrate();
+            Long researcher = legacy.queryForObject("SELECT id FROM sys_user WHERE username='researcher'", Long.class);
+            String id = java.util.UUID.randomUUID().toString();
+            legacy.update("""
+                    INSERT INTO validation_cohort_report
+                        (id,researcher_id,project_code,artifact_sha256,snapshot_sha256,
+                         enrollment_ids_json,report_json,created_at)
+                    VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
+                    """, id, researcher, "LEGACY", "a".repeat(64), "b".repeat(64), "[]", "{}");
+
+            assertThat(org.flywaydb.core.Flyway.configure().dataSource(source).load().migrate().migrationsExecuted)
+                    .isEqualTo(1);
+            var migrated = legacy.queryForMap(
+                    "SELECT report_json,cohort_version_id FROM validation_cohort_report WHERE id=?", id);
+            assertThat(migrated.get("report_json")).isEqualTo("{}");
+            assertThat(migrated.get("cohort_version_id")).isNull();
+        } finally {
+            legacy.execute("SHUTDOWN");
+        }
     }
 
     /**

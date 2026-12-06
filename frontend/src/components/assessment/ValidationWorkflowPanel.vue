@@ -20,6 +20,17 @@
           </div>
         </div>
 
+        <div v-if="workflow.reviewReport" class="workflow-report">
+          <strong>当前冻结队列的验证报告</strong>
+          <div>报告 {{ workflow.reviewReport.id }} · {{ formatTime(workflow.reviewReport.createdAt) }}</div>
+          <div>冻结队列 {{ workflow.reviewReport.cohortVersionId }}</div>
+          <div>
+            {{ workflow.reviewReport.includedCases }} 例 · 平均预测 {{ formatMetric(workflow.reviewReport.meanPrediction) }}
+            · Brier 界限 {{ formatMetric(workflow.reviewReport.brierLower) }}–{{ formatMetric(workflow.reviewReport.brierUpper) }}
+          </div>
+        </div>
+        <el-alert v-else-if="isDoctor && ['REPORTED', 'DOCTOR_REVIEW'].includes(workflow.status)"
+          type="info" title="当前冻结队列暂无可复核报告。" :closable="false" show-icon />
         <div class="workflow-actions">
           <el-form label-position="top" class="workflow-form">
             <el-form-item label="流转备注（可选）">
@@ -102,10 +113,12 @@ const actions = computed(() => {
     if (isResearcher.value) list.push({ key: 'START', label: '开始验证分析', primary: true })
   } else if (status === 'IN_ANALYSIS') {
     if (isResearcher.value) list.push({ key: 'REPORT', label: '提交验证报告', primary: true })
-  } else if (status === 'REPORTED') {
-    if (isDoctor.value) list.push({ key: 'START_REVIEW', label: '进入医生复核', primary: true })
-  } else if (status === 'DOCTOR_REVIEW') {
-    if (isDoctor.value) list.push({ key: 'CLOSE', label: '关闭验证病例', primary: true })
+  } else if (['REPORTED', 'DOCTOR_REVIEW'].includes(status) && isDoctor.value && workflow.value.reviewReport) {
+    if (status === 'DOCTOR_REVIEW' && workflow.value.reviewReport.started) {
+      list.push({ key: 'CLOSE', label: '确认该报告并结案', primary: true })
+    } else {
+      list.push({ key: 'START_REVIEW', label: '复核当前报告', primary: true })
+    }
   }
   if (isAdmin.value && !['CLOSED', 'REVOKED'].includes(status)) {
     list.push({ key: 'RETURN', label: '退回研究员' })
@@ -143,13 +156,15 @@ async function submit(action) {
   try {
     workflow.value = await transitionValidationWorkflow(props.enrollmentId, {
       action: action.key,
-      comment: comment.value
+      comment: comment.value,
+      reportId: ['START_REVIEW', 'CLOSE'].includes(action.key) ? workflow.value.reviewReport?.id : undefined
     })
     comment.value = ''
     ElMessage.success('验证状态已更新')
     emit('changed', workflow.value)
   } catch (problem) {
     ElMessage.error(problem.message || '状态流转失败，请重试。')
+    if (['START_REVIEW', 'CLOSE'].includes(action.key)) await load()
   } finally {
     submitting.value = false
   }
@@ -171,6 +186,7 @@ const statusType = status => ({
   CLOSED: 'success', REVOKED: 'danger', RETURNED: 'warning', DOCTOR_REVIEW: 'warning',
   REPORTED: 'success', IN_ANALYSIS: 'primary'
 }[status] || 'info')
+const formatMetric = value => value.toFixed(4)
 const formatTime = value => value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'
 </script>
 
@@ -178,6 +194,7 @@ const formatTime = value => value ? new Date(value).toLocaleString('zh-CN', { ho
 .workflow-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .workflow-head__label { margin-right: 8px; color: var(--text-secondary); }
 .workflow-head__meta { display: flex; gap: 12px; color: var(--text-secondary); font-size: 12px; }
+.workflow-report { margin-bottom: 12px; overflow-wrap: anywhere; }
 .workflow-actions { padding: 12px 16px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface-subtle); }
 .workflow-form :deep(.el-form-item) { margin-bottom: 8px; }
 .workflow-buttons { display: flex; gap: 8px; flex-wrap: wrap; }

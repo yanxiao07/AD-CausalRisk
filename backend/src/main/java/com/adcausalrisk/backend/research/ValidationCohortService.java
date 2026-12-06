@@ -4,6 +4,7 @@ import com.adcausalrisk.backend.audit.AuditService;
 import com.adcausalrisk.backend.common.*;
 import com.adcausalrisk.backend.patient.PatientConsentService;
 import com.adcausalrisk.backend.security.AppUserPrincipal;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -158,8 +159,8 @@ class ValidationCohortService {
     record Case(String caseCode, String project, String predictionStatus, LocalDate indexDate,
                 LocalDate horizonDate, BigDecimal adRisk, String model, String artifactSha256,
                 Boolean clinicalUse, String inputSha256, Map<String, BigDecimal> inputs,
-                LocalDate observedDate, String outcome24m, String sex, String dataVersion,
-                String clinicalInputSha256) {}
+                LocalDate observedDate, String outcome24m, String sex, @JsonIgnore String dataVersion,
+                @JsonIgnore String clinicalInputSha256) {}
     record ScopeOption(String project, String artifactSha256, String model) {}
     private record Target(String project, long subjectId, long researcherId) {}
 
@@ -183,6 +184,35 @@ class ValidationCohortService {
         requireRole(actor, "RESEARCHER");
         return jdbc.query(CASES + " AND e.project_code=? ORDER BY e.id LIMIT ?",
                 this::projectCase, actor.userId(), project, limit);
+    }
+
+    String latestFrozenVersion(String project, long researcherId) {
+        return jdbc.queryForList("""
+                SELECT v.id FROM research_cohort_version v
+                WHERE v.project_code=? AND v.status='FROZEN'
+                  AND (v.created_by=? OR EXISTS (
+                    SELECT 1 FROM research_cohort_case c
+                    JOIN validation_cohort_enrollment e ON e.id=c.enrollment_id
+                    WHERE c.cohort_version_id=v.id AND e.researcher_id=?))
+                ORDER BY v.version_no DESC LIMIT 1
+                """, String.class, project, researcherId, researcherId).stream().findFirst().orElse(null);
+    }
+
+    Set<String> frozenEnrollments(String versionId) {
+        return new HashSet<>(jdbc.queryForList("""
+                SELECT enrollment_id FROM research_cohort_case
+                WHERE cohort_version_id=? AND enrollment_id IS NOT NULL
+                """, String.class, versionId));
+    }
+
+    List<Case> frozenProjectCases(AppUserPrincipal actor, String project, String versionId, int limit) {
+        requireRole(actor, "RESEARCHER");
+        return jdbc.query(CASES + """
+                 AND e.project_code=? AND EXISTS (
+                    SELECT 1 FROM research_cohort_case c
+                    WHERE c.cohort_version_id=? AND c.enrollment_id=e.id)
+                 ORDER BY e.id LIMIT ?
+                """, this::projectCase, actor.userId(), project, versionId, limit);
     }
 
     /**
@@ -212,8 +242,12 @@ class ValidationCohortService {
      */
     Set<String> projectGrants(AppUserPrincipal actor, String project) {
         requireRole(actor, "RESEARCHER");
+        return projectGrants(project, actor.userId());
+    }
+
+    Set<String> projectGrants(String project, long researcherId) {
         return new HashSet<>(jdbc.queryForList("SELECT e.id " + COHORT + " AND e.project_code=?",
-                String.class, actor.userId(), project));
+                String.class, researcherId, project));
     }
 
     Set<String> lockProjectGrants(AppUserPrincipal actor, String project) {
@@ -417,9 +451,14 @@ class ValidationCohortService {
 
     private String clinicalInputSha256(Map<String, BigDecimal> inputs, String sex,
                                        String dataVersion, JsonNode request) {
+        if (!request.path("dataVersion").isTextual() || !request.path("availabilityPolicy").isTextual()
+                || request.path("predictionWindowMonths").asInt() != 24
+                || !request.path("features").isObject() || request.path("features").isEmpty()) return null;
         TreeMap<String, Object> canonical = new TreeMap<>();
         canonical.put("sex", sex == null ? "" : sex);
-        canonical.put("dataVersion", dataVersion == null ? "" : dataVersion);
+        canonical.put("dataVersion", request.path("dataVersion").asText(dataVersion));
+        canonical.put("availabilityPolicy", request.path("availabilityPolicy").asText());
+        canonical.put("predictionWindowMonths", request.path("predictionWindowMonths").asInt());
         if (inputs != null) canonical.put("inputs", new TreeMap<>(inputs));
         canonical.put("provenance", provenance(request));
         try {
@@ -430,18 +469,17 @@ class ValidationCohortService {
         }
     }
 
-    private static Map<String, String> provenance(JsonNode request) {
-        TreeMap<String, String> provenance = new TreeMap<>();
+    private static Map<String, Object> provenance(JsonNode request) {
+        TreeMap<String, Object> provenance = new TreeMap<>();
         JsonNode features = request.path("features");
         if (!features.isObject()) return provenance;
         features.fields().forEachRemaining(entry -> {
             JsonNode feature = entry.getValue();
-            provenance.put(entry.getKey(), String.join("|",
-                    feature.path("sourceRef").asText(""),
-                    feature.path("unit").asText(""),
-                    feature.path("measuredDate").asText(""),
-                    feature.path("availableDate").asText(""),
-                    feature.path("dateBasis").asText("")));
+            TreeMap<String, Object> fields = new TreeMap<>();
+            for (String key : List.of("value", "sourceRef", "unit", "measuredDate", "availableDate", "dateBasis")) {
+                fields.put(key, feature.get(key));
+            }
+            provenance.put(entry.getKey(), fields);
         });
         return provenance;
     }

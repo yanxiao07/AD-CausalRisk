@@ -1099,14 +1099,18 @@ function handleCareGapAction(action) {
   const type = String(action?.type || '')
   if (type === 'ADD_FEATURE_APOE') return openFeatureRecord('APOE_E4_COUNT')
   if (type === 'ADD_FEATURE_MRI') return openFeatureRecord('MRI_HIPPOCAMPUS_L')
+  if (type === 'ADD_FEATURE_MRI_R') return openFeatureRecord('MRI_HIPPOCAMPUS_R')
+  if (type === 'OPEN_QUALITY') {
+    qualityCheckOpen.value = true
+    return
+  }
   if (type === 'ADD_VISIT') return openVisitRecord()
   if (type === 'SCHEDULE_FOLLOW_UP') {
     followUpDialogOpen.value = true
     return
   }
-  if (type === 'OPEN_RESEARCH_REVIEW' || type === 'OPEN_LEGACY_REVIEW') {
-    drawerTab.value = 'research'
-  }
+  if (type === 'OPEN_RESEARCH_REVIEW') drawerTab.value = 'research'
+  if (type === 'OPEN_LEGACY_REVIEW') router.push({ path: '/reviews', query: { tab: 'legacy', status: 'PENDING', riskLevel: 'HIGH' } })
 }
 
 function openTestIntake(view) {

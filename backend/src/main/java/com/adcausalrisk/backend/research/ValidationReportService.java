@@ -23,9 +23,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -38,6 +36,7 @@ import java.util.concurrent.TimeoutException;
 class ValidationReportService {
     private static final int CASE_LIMIT = 2000;
     private static final String METHOD = "SAVED_CIF_24M_V1";
+    private static final int REPORT_REVISION = 2;
     private final JdbcTemplate jdbc;
     private final ValidationCohortService cohort;
     private final SyntheticCareIdentity syntheticCare;
@@ -80,7 +79,8 @@ class ValidationReportService {
     }
     record BoundCase(String caseCode, String inputSha256, String clinicalInputSha256,
                      String indexDate, String observedDate, Sample sample) {}
-    record FrozenSnapshot(String method, Scope scope, boolean synthetic, List<BoundCase> cases) {}
+    record FrozenSnapshot(String method, int reportRevision, Scope scope, String cohortVersionId,
+                          boolean synthetic, List<BoundCase> cases) {}
     record Bounds(double lower, double upper) {
         boolean valid() { return probability(lower) && probability(upper) && lower <= upper; }
     }
@@ -96,7 +96,7 @@ class ValidationReportService {
                     && (knownSubsetAuc == null || knownCases >= 2 && probability(knownSubsetAuc))
                     && probability(meanPrediction) && brierBounds != null && brierBounds.valid()
                     && observedRateBounds != null && observedRateBounds.valid() && eceBounds != null && eceBounds.valid()
-                    && (extensions == null || extensions.isObject());
+                    && (extensions == null || extensions.isNull() || extensions.isObject());
         }
     }
     record CalculatorReply(String status, String reason, Metrics metrics) {
@@ -132,6 +132,10 @@ class ValidationReportService {
         if (request.leftArtifactSha256().equals(request.rightArtifactSha256())) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "请选择两个不同的模型版本");
         }
+        return transaction.execute(status -> compareCurrent(actor, request));
+    }
+
+    private Comparison compareCurrent(AppUserPrincipal actor, ComparisonRequest request) {
         // Compare the actual case bindings, not the full frozen-snapshot digest: the digest
         // contains the artifact SHA, so requiring equal digests makes a legitimate comparison of
         // two different artifacts impossible. The probability column is intentionally excluded.
@@ -140,9 +144,14 @@ class ValidationReportService {
         if (leftSnapshot.cases().isEmpty() || rightSnapshot.cases().isEmpty()) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "两个模型版本都需要先生成验证报告");
         }
+        if (java.util.stream.Stream.concat(leftSnapshot.cases().stream(), rightSnapshot.cases().stream())
+                .anyMatch(item -> item.clinicalInputSha256() == null)) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "比较需要冻结输入的版本、来源与时点信息");
+        }
         String leftBinding = caseBindings(leftSnapshot);
         String rightBinding = caseBindings(rightSnapshot);
-        if (!leftBinding.equals(rightBinding)) {
+        if (!java.util.Objects.equals(leftSnapshot.cohortVersionId(), rightSnapshot.cohortVersionId())
+                || !leftBinding.equals(rightBinding)) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
                     "两个模型版本使用的病例、索引时点、输入快照或结局不一致，不能并排比较");
         }
@@ -186,11 +195,13 @@ class ValidationReportService {
                 if (replay != null) return replay;
                 jdbc.update("""
                         INSERT INTO validation_cohort_report
-                        (id,researcher_id,project_code,artifact_sha256,snapshot_sha256,enrollment_ids_json,report_json,created_at)
-                        VALUES (?,?,?,?,?,?,?,?)
+                        (id,researcher_id,project_code,artifact_sha256,snapshot_sha256,enrollment_ids_json,report_json,created_at,
+                         cohort_version_id)
+                        VALUES (?,?,?,?,?,?,?,?,?)
                         """, report.id(), actor.userId(), scope.project(), scope.artifactSha256(), digest,
                         new String(write(ids), java.nio.charset.StandardCharsets.UTF_8),
-                        new String(write(report), java.nio.charset.StandardCharsets.UTF_8), Timestamp.from(report.createdAt()));
+                        new String(write(report), java.nio.charset.StandardCharsets.UTF_8), Timestamp.from(report.createdAt()),
+                        snapshot.cohortVersionId());
                 return report;
             });
             if (saved == report) {
@@ -204,7 +215,10 @@ class ValidationReportService {
     }
 
     private FrozenSnapshot currentSnapshot(AppUserPrincipal actor, Scope scope) {
-        var cases = cohort.projectCases(actor, scope.project(), CASE_LIMIT + 1);
+        String cohortVersionId = cohort.latestFrozenVersion(scope.project(), actor.userId());
+        var cases = cohortVersionId == null
+                ? cohort.projectCases(actor, scope.project(), CASE_LIMIT + 1)
+                : cohort.frozenProjectCases(actor, scope.project(), cohortVersionId, CASE_LIMIT + 1);
         if (cases.size() > CASE_LIMIT) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "此项目超过单次验证容量");
         }
@@ -216,7 +230,7 @@ class ValidationReportService {
                 new Sample(item.outcome24m(), item.adRisk().stripTrailingZeros(),
                         input(item, "age_years"), item.sex(), input(item, "mmse")))).toList();
         boolean synthetic = syntheticCare.enabled() && selected.stream().allMatch(item -> Boolean.FALSE.equals(item.clinicalUse()));
-        return new FrozenSnapshot(METHOD, scope, synthetic, bound);
+        return new FrozenSnapshot(METHOD, REPORT_REVISION, scope, cohortVersionId, synthetic, bound);
     }
 
     /**
@@ -248,21 +262,6 @@ class ValidationReportService {
                     .append(sample == null || sample.outcome() == null ? "" : sample.outcome()).append('\n');
         });
         return value.toString();
-    }
-
-    private Set<String> enrollmentIds(String reportId) {
-        String stored = jdbc.queryForObject(
-                "SELECT enrollment_ids_json FROM validation_cohort_report WHERE id=?", String.class, reportId);
-        try {
-            JsonNode values = mapper.readTree(stored);
-            Set<String> ids = new java.util.HashSet<>();
-            if (values != null && values.isArray()) {
-                values.forEach(value -> ids.add(value.asText()));
-            }
-            return ids;
-        } catch (IOException invalid) {
-            throw new IllegalStateException("Stored validation report case set is invalid", invalid);
-        }
     }
 
     private Report find(AppUserPrincipal actor, Scope scope, String digest) {

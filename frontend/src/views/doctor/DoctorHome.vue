@@ -67,7 +67,12 @@
           </li>
           <li v-if="!card.queue.items.length" class="queue-items__empty">{{ card.empty }}</li>
         </ul>
-        <button type="button" class="queue-card__all" @click="go(card.queue.target)">
+        <template v-if="card.key === 'pendingReview'">
+          <button type="button" class="queue-card__all" @click="go(card.queue.target)">研究待复核</button>
+          <button type="button" class="queue-card__all"
+            @click="go('/reviews?tab=legacy&managedOnly=true&status=PENDING')">旧规则待复核</button>
+        </template>
+        <button v-else type="button" class="queue-card__all" @click="go(card.queue.target)">
           查看全部<el-icon><ArrowRight /></el-icon>
         </button>
       </section>

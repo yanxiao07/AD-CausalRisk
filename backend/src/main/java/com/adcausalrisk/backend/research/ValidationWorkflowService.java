@@ -6,26 +6,26 @@ import com.adcausalrisk.backend.common.ErrorCode;
 import com.adcausalrisk.backend.notification.NotificationService;
 import com.adcausalrisk.backend.security.AppUserPrincipal;
 import com.adcausalrisk.backend.subject.SubjectAccessPolicy;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.IOException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 
 /** Manages the validation-case workflow and its role hand-offs. */
 @Service
 public class ValidationWorkflowService {
     private static final int COMMENT_LIMIT = 500;
-    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final JdbcTemplate jdbc;
     private final AuditService audit;
@@ -33,24 +33,34 @@ public class ValidationWorkflowService {
     private final ResearchProjectService projects;
     private final NotificationService notifications;
     private final Clock clock;
+    private final ValidationCohortService cohorts;
+    private final ObjectMapper json;
 
     public ValidationWorkflowService(
             JdbcTemplate jdbc, AuditService audit, SubjectAccessPolicy access,
-            ResearchProjectService projects, NotificationService notifications, Clock clock) {
+            ResearchProjectService projects, NotificationService notifications, Clock clock,
+            ValidationCohortService cohorts, ObjectMapper json) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.access = access;
         this.projects = projects;
         this.notifications = notifications;
         this.clock = clock;
+        this.cohorts = cohorts;
+        this.json = json;
     }
 
-    public record Transition(String action, String comment) {}
+    public record Transition(String action, String comment, String reportId) {}
 
     public record Event(long id, String fromStatus, String toStatus, String action,
-                        Long actorId, String actorName, String comment, String nextRole, Instant createdAt) {}
+                        Long actorId, String actorName, String comment, String nextRole, Instant createdAt,
+                        String reportId, String cohortVersionId) {}
 
-    public record Workflow(String enrollmentId, String project, String subjectCode, String status, List<Event> history) {}
+    public record Workflow(String enrollmentId, String project, String subjectCode, String status, List<Event> history,
+                           ReviewReport reviewReport) {}
+
+    public record ReviewReport(String id, String cohortVersionId, Instant createdAt, int includedCases,
+                               double meanPrediction, double brierLower, double brierUpper, boolean started) {}
 
     public record Todo(String enrollmentId, String project, String subjectCode, String alias,
                        String status, String nextAction, Instant updatedAt) {}
@@ -60,7 +70,7 @@ public class ValidationWorkflowService {
 
     private record Decision(String nextStatus, String role, String nextRole) {}
 
-    private record ReportEvidence(String id) {}
+    private record ReportEvidence(String id, String snapshotSha256, String content, String enrollmentIds, Instant createdAt) {}
 
     @Transactional
     public Workflow transition(AppUserPrincipal actor, String enrollmentId, Transition request) {
@@ -76,26 +86,22 @@ public class ValidationWorkflowService {
                         "当前验证授权已失效，不能推进：" + eligibility.reason());
             }
         }
-        if ("START".equals(action) && latestFrozenCohort(row.project(), row.subjectId()) == null) {
+        boolean reviewAction = "START_REVIEW".equals(action) || "CLOSE".equals(action);
+        boolean reportAction = "REPORT".equals(action) || reviewAction;
+        String version = (reportAction || "START".equals(action)) ? frozenVersionForCase(row) : null;
+        if ((reportAction || "START".equals(action)) && version == null) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    "请先构建并冻结包含该病例的研究队列，再开始验证分析");
+                    "请先冻结包含该授权病例的当前研究队列");
         }
-        boolean reportAction = "REPORT".equals(action) || "START_REVIEW".equals(action) || "CLOSE".equals(action);
-        if (reportAction && latestFrozenCohort(row.project(), row.subjectId()) == null) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    "该病例已不在当前冻结队列中，不能推进报告/复核状态");
-        }
-        ReportEvidence report = reportAction
-                ? latestReportForCase(row.project(), row.enrollmentId())
-                : null;
+        ReviewReport report = reportAction ? latestReportForCase(row, version) : null;
         if (reportAction && report == null) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    "该病例尚无有效验证报告，不能推进报告/复核状态");
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "当前冻结队列尚无有效验证报告");
         }
-        if ("CLOSE".equals(action)
-                && !hasDoctorReviewAfterReport(row.project(), row.enrollmentId(), report.id())) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    "该报告尚未经医生复核，不能关闭验证");
+        if (reviewAction && !report.id().equals(request.reportId())) {
+            throw new BusinessException(ErrorCode.TASK_STATE_CONFLICT, "请刷新并选择当前报告后复核");
+        }
+        if ("CLOSE".equals(action) && !report.started()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "请先进入当前报告的医生复核");
         }
         String comment = trim(request.comment());
         Instant now = clock.instant();
@@ -129,15 +135,16 @@ public class ValidationWorkflowService {
         }
         jdbc.update("""
                 INSERT INTO validation_workflow_event
-                    (enrollment_id,from_status,to_status,action,actor_id,comment,next_role,report_id,created_at)
-                VALUES (?,?,?,?,?,?,?,?,?)
+                    (enrollment_id,from_status,to_status,action,actor_id,comment,next_role,report_id,created_at,cohort_version_id)
+                VALUES (?,?,?,?,?,?,?,?,?,?)
                 """, row.enrollmentId(), row.status(), decision.nextStatus(), action,
                 actor.userId(), comment, decision.nextRole(), report == null ? null : report.id(),
-                Timestamp.from(now));
+                Timestamp.from(now), version);
         audit.recordQuietly(actor.userId(), "VALIDATION_WORKFLOW_" + action,
                 "enrollmentId=" + row.enrollmentId() + " " + row.status() + "->" + decision.nextStatus()
+                        + (report == null ? "" : " reportId=" + report.id())
                         + (comment == null ? "" : " comment=" + comment));
-        notifyNextRole(row, action, decision);
+        notifyNextRole(decision);
         return view(actor, enrollmentId);
     }
 
@@ -148,8 +155,15 @@ public class ValidationWorkflowService {
         // grant is actually authorized; until then the workflow must not leak it.
         boolean hideCode = actor.roleCodes().contains("RESEARCHER")
                 && !researcherIdentityVisible(row);
+        ReviewReport report = null;
+        if (actor.roleCodes().contains("DOCTOR") && access.canManage(actor, row.subjectId())
+                && ("REPORTED".equals(row.status()) || "DOCTOR_REVIEW".equals(row.status()))
+                && projects.eligibility(row.project(), row.subjectId(), row.researcherId()).eligible()) {
+            String version = frozenVersionForCase(row);
+            if (version != null) report = latestReportForCase(row, version);
+        }
         return new Workflow(row.enrollmentId(), row.project(),
-                hideCode ? null : row.subjectCode(), row.status(), history(enrollmentId));
+                hideCode ? null : row.subjectCode(), row.status(), history(enrollmentId), report);
     }
 
     public List<Todo> todos(AppUserPrincipal actor) {
@@ -203,7 +217,7 @@ public class ValidationWorkflowService {
     private List<Event> history(String enrollmentId) {
         return jdbc.query("""
                 SELECT e.id,e.from_status,e.to_status,e.action,e.actor_id,u.username,
-                       e.comment,e.next_role,e.created_at
+                       e.comment,e.next_role,e.created_at,e.report_id,e.cohort_version_id
                 FROM validation_workflow_event e LEFT JOIN sys_user u ON u.id=e.actor_id
                 WHERE e.enrollment_id=? ORDER BY e.id
                 """, this::mapEvent, enrollmentId);
@@ -238,7 +252,8 @@ public class ValidationWorkflowService {
         return new Event(rs.getLong("id"), rs.getString("from_status"), rs.getString("to_status"),
                 rs.getString("action"), (Long) rs.getObject("actor_id"), rs.getString("username"),
                 rs.getString("comment"), rs.getString("next_role"),
-                rs.getTimestamp("created_at").toInstant());
+                rs.getTimestamp("created_at").toInstant(), rs.getString("report_id"),
+                rs.getString("cohort_version_id"));
     }
 
     private void requireActor(AppUserPrincipal actor, CaseRow row, String role) {
@@ -282,7 +297,7 @@ public class ValidationWorkflowService {
             case "PENDING_ADMIN:AUTHORIZE" -> new Decision("AUTHORIZED", "ADMIN", "RESEARCHER");
             case "AUTHORIZED:START" -> new Decision("IN_ANALYSIS", "RESEARCHER", "RESEARCHER");
             case "IN_ANALYSIS:REPORT" -> new Decision("REPORTED", "RESEARCHER", "DOCTOR");
-            case "REPORTED:START_REVIEW" -> new Decision("DOCTOR_REVIEW", "DOCTOR", "DOCTOR");
+            case "REPORTED:START_REVIEW", "DOCTOR_REVIEW:START_REVIEW" -> new Decision("DOCTOR_REVIEW", "DOCTOR", "DOCTOR");
             case "DOCTOR_REVIEW:CLOSE" -> new Decision("CLOSED", "DOCTOR", null);
             default -> throw invalid();
         };
@@ -301,14 +316,10 @@ public class ValidationWorkflowService {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
-    private String latestFrozenCohort(String project, long subjectId) {
-        List<String> ids = jdbc.queryForList("""
-                SELECT v.id FROM research_cohort_version v
-                JOIN research_cohort_case c ON c.cohort_version_id=v.id
-                WHERE v.project_code=? AND v.status='FROZEN' AND c.subject_id=?
-                ORDER BY v.version_no DESC, v.id DESC LIMIT 1
-                """, String.class, project, subjectId);
-        return ids.isEmpty() ? null : ids.getFirst();
+    private String frozenVersionForCase(CaseRow row) {
+        String version = cohorts.latestFrozenVersion(row.project(), row.researcherId());
+        return version != null && cohorts.frozenEnrollments(version).contains(row.enrollmentId())
+                ? version : null;
     }
 
     private static boolean allowsResearcherCode(String status) {
@@ -322,50 +333,51 @@ public class ValidationWorkflowService {
                 && projects.eligibility(row.project(), row.subjectId(), row.researcherId()).eligible();
     }
 
-    private ReportEvidence latestReportForCase(String project, String enrollmentId) {
-        // A report from an earlier analysis cycle must not satisfy a later START. Require the
-        // report to have been written after the most recent START for this enrollment.
-        List<Map<String, Object>> reports = jdbc.queryForList("""
-                SELECT r.id,r.report_json FROM validation_cohort_report r
-                WHERE r.project_code=? AND r.enrollment_ids_json LIKE ?
-                  AND r.created_at >= COALESCE(
-                      (SELECT MAX(e.created_at) FROM validation_workflow_event e
-                       WHERE e.enrollment_id=? AND e.action='START'), r.created_at)
-                ORDER BY r.created_at DESC,r.id DESC
-                """, project, "%\"" + enrollmentId + "\"%", enrollmentId);
-        for (Map<String, Object> row : reports) {
-            String raw = (String) row.get("report_json");
-            if (raw == null || raw.isBlank()) continue;
-            try {
-                JsonNode report = JSON.readTree(raw);
-                JsonNode metrics = report.path("metrics");
-                if (!"COMPLETED".equals(report.path("status").asText())
-                        || report.path("includedCases").asInt(0) <= 0
-                        || !metrics.isObject() || metrics.isEmpty()
-                        || !metrics.path("knownCases").isNumber()
-                        || !metrics.path("unknownCases").isNumber()
-                        || !metrics.path("brierBounds").isObject()
-                        || !metrics.path("meanPrediction").isNumber()
-                        || !report.path("snapshotSha256").asText("").matches("[0-9a-f]{64}")) {
-                    continue;
-                }
-                return new ReportEvidence((String) row.get("id"));
-            } catch (Exception ignored) {
-                // A malformed report is not evidence for a workflow transition.
+    private ReviewReport latestReportForCase(CaseRow row, String version) {
+        List<ReportEvidence> candidates = jdbc.query("""
+                SELECT id,snapshot_sha256,report_json,enrollment_ids_json,created_at
+                FROM validation_cohort_report
+                WHERE project_code=? AND researcher_id=? AND cohort_version_id=?
+                  AND enrollment_ids_json LIKE ?
+                ORDER BY created_at DESC,id DESC LIMIT 1
+                """, (rs, index) -> new ReportEvidence(rs.getString("id"), rs.getString("snapshot_sha256"),
+                        rs.getString("report_json"), rs.getString("enrollment_ids_json"), rs.getTimestamp("created_at").toInstant()),
+                row.project(), row.researcherId(), version, "%\"" + row.enrollmentId() + "\"%");
+        if (candidates.isEmpty()) return null;
+        ReportEvidence candidate = candidates.getFirst();
+        try {
+            ValidationReportService.Report report = json.readValue(candidate.content(), ValidationReportService.Report.class);
+            if (report == null || !"COMPLETED".equals(report.status()) || report.includedCases() <= 0
+                    || !candidate.id().equals(report.id()) || !row.project().equals(report.project())
+                    || !candidate.snapshotSha256().equals(report.snapshotSha256())
+                    || report.metrics() == null || !report.metrics().valid(report.includedCases())) return null;
+            var storedIds = json.readTree(candidate.enrollmentIds());
+            if (storedIds == null || !storedIds.isArray()) return null;
+            Set<String> included = new HashSet<>();
+            for (var id : storedIds) {
+                if (!id.isTextual() || !included.add(id.textValue())) return null;
             }
+            if (included.size() != report.includedCases() || !included.contains(row.enrollmentId())
+                    || !cohorts.frozenEnrollments(version).containsAll(included)
+                    || !cohorts.projectGrants(row.project(), row.researcherId()).containsAll(included)) return null;
+
+            var metrics = report.metrics();
+            return new ReviewReport(report.id(), version, candidate.createdAt(), report.includedCases(),
+                    metrics.meanPrediction(), metrics.brierBounds().lower(), metrics.brierBounds().upper(),
+                    hasStartedReview(row.enrollmentId(), report.id(), version));
+        } catch (IOException invalid) {
+            return null;
         }
-        return null;
     }
 
-    private boolean hasDoctorReviewAfterReport(String project, String enrollmentId, String reportId) {
+    private boolean hasStartedReview(String enrollmentId, String reportId, String version) {
         Integer count = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM validation_workflow_event e
                 WHERE e.enrollment_id=? AND e.action='START_REVIEW' AND e.report_id=?
-                  AND e.created_at >= COALESCE(
-                      (SELECT MAX(r.created_at) FROM validation_cohort_report r
-                       WHERE r.id=? AND r.project_code=? AND r.enrollment_ids_json LIKE ?), e.created_at)
-                """, Integer.class, enrollmentId, reportId, reportId, project,
-                "%\"" + enrollmentId + "\"%");
+                  AND e.cohort_version_id=?
+                  AND e.id > COALESCE((SELECT MAX(r.id) FROM validation_workflow_event r
+                                       WHERE r.enrollment_id=e.enrollment_id AND r.action IN ('START','RETURN')), 0)
+                """, Integer.class, enrollmentId, reportId, version);
         return count != null && count > 0;
     }
 
@@ -381,7 +393,7 @@ public class ValidationWorkflowService {
         return null;
     }
 
-    private void notifyNextRole(CaseRow row, String action, Decision decision) {
+    private void notifyNextRole(Decision decision) {
         if (decision.nextRole() == null || decision.nextRole().isBlank()) return;
         String target = switch (decision.nextRole()) {
             case "ADMIN" -> "/admin/validation";
@@ -389,9 +401,8 @@ public class ValidationWorkflowService {
             case "DOCTOR" -> "/reviews?tab=research";
             default -> null;
         };
-        String title = "验证病例待处理：" + row.subjectCode();
-        String detail = row.project() + " · " + action + " → " + decision.nextStatus();
-        notifications.createForRole(decision.nextRole(), title, detail, target, clock.instant());
+        notifications.createForRole(decision.nextRole(), "验证流程有待办",
+                "请打开本角色的验证待办查看已授权病例。", target, clock.instant());
     }
 
     private BusinessException invalid() {
@@ -402,4 +413,3 @@ public class ValidationWorkflowService {
         return new BusinessException(ErrorCode.ACCESS_DENIED);
     }
 }
-

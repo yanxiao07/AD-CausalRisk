@@ -332,13 +332,20 @@ public class BusinessQueries {
                                     + "=?";
                     args.add(text(filter, key));
                 }
+        boolean managedOnly = Boolean.parseBoolean(text(filter, "managedOnly"));
+        if (managedOnly && Set.of("followups", "assessments").contains(kind)) {
+            String subject = kind.equals("followups") ? "f.subject_id" : "r.subject_id";
+            where += " AND EXISTS (SELECT 1 FROM subject_permission mp WHERE mp.subject_id=" + subject
+                    + " AND mp.user_id=? AND mp.permission_type='MANAGE')";
+            args.add(user.userId());
+        }
         if (kind.equals("followups") && !text(filter, "due").isEmpty()) {
             String due = text(filter, "due");
             LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
             where += " AND f.status='PLANNED'";
             if (due.equals("overdue")) {
                 where += " AND f.scheduled_at<?";
-                args.add(Timestamp.from(Instant.now()));
+                args.add(managedOnly ? time(today.toString(), false) : Timestamp.from(Instant.now()));
             } else if (due.equals("today") || due.equals("next7")) {
                 where += " AND f.scheduled_at>=? AND f.scheduled_at<?";
                 Instant now = Instant.now();
