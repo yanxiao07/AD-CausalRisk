@@ -68,7 +68,7 @@
 </template>
 
 <script setup>
-// Three.js study ported from frontend/login-demo/index.html. The scene code is kept
+// Three.js scene ported from the original standalone login prototype in Git history. It is kept
 // verbatim on purpose (it is tuned geometry/shader work), wrapped in onMounted so it
 // runs after the template exists, and torn down in onUnmounted so SPA navigation does
 // not leak a WebGL context, an animation loop or window listeners.
