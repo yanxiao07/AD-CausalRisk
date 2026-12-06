@@ -211,7 +211,7 @@ class ValidationReportService {
         var selected = cases.stream().filter(item -> scope.artifactSha256().equals(item.artifactSha256())
                 && item.adRisk() != null && item.inputSha256() != null && item.indexDate() != null).toList();
         var bound = selected.stream().map(item -> new BoundCase(item.caseCode(), item.inputSha256(),
-                clinicalInputSha256(item.inputs(), item.sex()),
+                clinicalInputSha256(item.inputs(), item.sex(), item.dataVersion(), item.requestJson()),
                 item.indexDate().toString(), item.observedDate() == null ? null : item.observedDate().toString(),
                 new Sample(item.outcome24m(), item.adRisk().stripTrailingZeros(),
                         input(item, "age_years"), item.sex(), input(item, "mmse")))).toList();
@@ -344,11 +344,35 @@ class ValidationReportService {
         }
     }
 
-    private String clinicalInputSha256(Map<String, BigDecimal> inputs, String sex) {
+    private String clinicalInputSha256(Map<String, BigDecimal> inputs, String sex,
+                                       String dataVersion, String requestJson) {
         TreeMap<String, Object> canonical = new TreeMap<>();
         canonical.put("sex", sex == null ? "" : sex);
-        if (inputs != null) canonical.putAll(inputs);
+        canonical.put("dataVersion", dataVersion == null ? "" : dataVersion);
+        if (inputs != null) canonical.put("inputs", new TreeMap<>(inputs));
+        canonical.put("provenance", provenance(requestJson));
         return sha256(write(canonical));
+    }
+
+    private Map<String, String> provenance(String requestJson) {
+        TreeMap<String, String> provenance = new TreeMap<>();
+        if (requestJson == null || requestJson.isBlank()) return provenance;
+        try {
+            JsonNode features = mapper.readTree(requestJson).path("features");
+            if (!features.isObject()) return provenance;
+            features.fields().forEachRemaining(entry -> {
+                JsonNode feature = entry.getValue();
+                provenance.put(entry.getKey(), String.join("|",
+                        feature.path("sourceRef").asText(""),
+                        feature.path("unit").asText(""),
+                        feature.path("measuredDate").asText(""),
+                        feature.path("availableDate").asText(""),
+                        feature.path("dateBasis").asText("")));
+            });
+        } catch (Exception ignored) {
+            // A malformed snapshot cannot be treated as an equivalent clinical input.
+        }
+        return provenance;
     }
 
     private static String sha256(byte[] value) {

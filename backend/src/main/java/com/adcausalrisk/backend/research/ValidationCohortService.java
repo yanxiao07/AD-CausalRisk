@@ -112,12 +112,12 @@ class ValidationCohortService {
     private static final String CASES = """
             SELECT e.id,e.project_code,'COMPLETED' AS status,NULL AS result_json,
                 ss.request_json,ss.model_json,p.input_sha256,f.outcome,f.observed_date,
-                p.risk,p.clinical_use,s.sex
+                p.risk,p.clinical_use,s.sex,s.data_version
             """ + CASE_SOURCE;
     private static final String SUBJECT_CASES = """
             SELECT e.id,e.project_code,'COMPLETED' AS status,NULL AS result_json,
                 ss.request_json,ss.model_json,p.input_sha256,f.outcome,f.observed_date,
-                p.risk,p.clinical_use,s.sex
+                p.risk,p.clinical_use,s.sex,s.data_version
             """ + SUBJECT_CASE_SOURCE;
 
     private final JdbcTemplate jdbc;
@@ -157,7 +157,8 @@ class ValidationCohortService {
     record Case(String caseCode, String project, String predictionStatus, LocalDate indexDate,
                 LocalDate horizonDate, BigDecimal adRisk, String model, String artifactSha256,
                 Boolean clinicalUse, String inputSha256, Map<String, BigDecimal> inputs,
-                LocalDate observedDate, String outcome24m, String sex) {}
+                LocalDate observedDate, String outcome24m, String sex, String dataVersion,
+                String requestJson) {}
     record ScopeOption(String project, String artifactSha256, String model) {}
     private record Target(String project, long subjectId, long researcherId) {}
 
@@ -408,7 +409,7 @@ class ValidationCohortService {
                 index, horizon, risk, modelLabel(model), model.path("artifactSha256").asText(null),
                 clinicalUse, row.getString("input_sha256"), inputs,
                 observedDate, outcome24m(index, horizon, row.getString("outcome"), observedDate),
-                row.getString("sex"));
+                row.getString("sex"), row.getString("data_version"), row.getString("request_json"));
     }
 
     private static String modelLabel(JsonNode model) {

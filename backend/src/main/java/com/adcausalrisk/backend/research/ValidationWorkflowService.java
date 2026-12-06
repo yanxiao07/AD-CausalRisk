@@ -6,6 +6,8 @@ import com.adcausalrisk.backend.common.ErrorCode;
 import com.adcausalrisk.backend.notification.NotificationService;
 import com.adcausalrisk.backend.security.AppUserPrincipal;
 import com.adcausalrisk.backend.subject.SubjectAccessPolicy;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +24,7 @@ import java.util.List;
 @Service
 public class ValidationWorkflowService {
     private static final int COMMENT_LIMIT = 500;
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final JdbcTemplate jdbc;
     private final AuditService audit;
@@ -74,10 +77,14 @@ public class ValidationWorkflowService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
                     "请先构建并冻结包含该病例的研究队列，再开始验证分析");
         }
-        if (("REPORT".equals(action) || "START_REVIEW".equals(action) || "CLOSE".equals(action))
-                && !hasReportForCase(row.project(), row.enrollmentId())) {
+        boolean reportAction = "REPORT".equals(action) || "START_REVIEW".equals(action) || "CLOSE".equals(action);
+        if (reportAction && latestFrozenCohort(row.project(), row.subjectId()) == null) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    "该病例尚未进入验证报告，不能推进报告/复核状态");
+                    "该病例已不在当前冻结队列中，不能推进报告/复核状态");
+        }
+        if (reportAction && !hasReportForCase(row.project(), row.enrollmentId())) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+                    "该病例尚无有效验证报告，不能推进报告/复核状态");
         }
         if ("CLOSE".equals(action) && !hasDoctorReviewAfterReport(row.project(), row.enrollmentId())) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
@@ -311,14 +318,29 @@ public class ValidationWorkflowService {
     private boolean hasReportForCase(String project, String enrollmentId) {
         // A report from an earlier analysis cycle must not satisfy a later START. Require the
         // report to have been written after the most recent START for this enrollment.
-        Integer count = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM validation_cohort_report r
+        List<String> reports = jdbc.queryForList("""
+                SELECT r.report_json FROM validation_cohort_report r
                 WHERE r.project_code=? AND r.enrollment_ids_json LIKE ?
                   AND r.created_at >= COALESCE(
                       (SELECT MAX(e.created_at) FROM validation_workflow_event e
                        WHERE e.enrollment_id=? AND e.action='START'), r.created_at)
-                """, Integer.class, project, "%\"" + enrollmentId + "\"%", enrollmentId);
-        return count != null && count > 0;
+                """, String.class, project, "%\"" + enrollmentId + "\"%", enrollmentId);
+        for (String raw : reports) {
+            if (raw == null || raw.isBlank()) continue;
+            try {
+                JsonNode report = JSON.readTree(raw);
+                if (!"COMPLETED".equals(report.path("status").asText())
+                        || report.path("includedCases").asInt(0) <= 0
+                        || !report.path("metrics").isObject()
+                        || !report.path("snapshotSha256").asText("").matches("[0-9a-f]{64}")) {
+                    continue;
+                }
+                return true;
+            } catch (Exception ignored) {
+                // A malformed report is not evidence for a workflow transition.
+            }
+        }
+        return false;
     }
 
     private boolean hasDoctorReviewAfterReport(String project, String enrollmentId) {

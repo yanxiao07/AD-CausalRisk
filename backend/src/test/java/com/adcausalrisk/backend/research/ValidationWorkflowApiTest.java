@@ -86,6 +86,10 @@ class ValidationWorkflowApiTest {
         jdbc.update("DELETE FROM validation_workflow_event WHERE enrollment_id IN "
                 + "(SELECT id FROM validation_cohort_enrollment WHERE project_code=?)", PROJECT);
         jdbc.update("DELETE FROM validation_cohort_enrollment WHERE project_code=?", PROJECT);
+        jdbc.update("DELETE FROM validation_cohort_report WHERE project_code=?", PROJECT);
+        jdbc.update("DELETE FROM research_cohort_case WHERE cohort_version_id IN "
+                + "(SELECT id FROM research_cohort_version WHERE project_code=?)", PROJECT);
+        jdbc.update("DELETE FROM research_cohort_version WHERE project_code=?", PROJECT);
         jdbc.update("DELETE FROM research_project_member WHERE project_code=?", PROJECT);
         jdbc.update("DELETE FROM research_project WHERE project_code=?", PROJECT);
         jdbc.update("DELETE FROM research_table_snapshot WHERE subject_id IN "
@@ -136,13 +140,16 @@ class ValidationWorkflowApiTest {
     @Test
     void doctorClosesCaseAfterReviewAndWritesAudit() throws Exception {
         String enrollmentId = enrollment("REPORTED");
+        frozenCohort(enrollmentId);
         jdbc.update("""
                 INSERT INTO validation_cohort_report
                     (id,researcher_id,project_code,artifact_sha256,snapshot_sha256,enrollment_ids_json,
                      report_json,created_at)
                 VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
                 """, java.util.UUID.randomUUID().toString(), researcherId, PROJECT, "a".repeat(64),
-                "b".repeat(64), "[\"" + enrollmentId + "\"]", "{}");
+                "b".repeat(64), "[\"" + enrollmentId + "\"]",
+                "{\"status\":\"COMPLETED\",\"includedCases\":1,\"metrics\":{},"
+                        + "\"snapshotSha256\":\"" + "b".repeat(64) + "\"}");
         MockHttpSession doctor = login("doctor");
 
         mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
@@ -194,6 +201,26 @@ class ValidationWorkflowApiTest {
         assertThat(jdbc.queryForObject(
                 "SELECT review_status FROM validation_cohort_enrollment WHERE id=?",
                 String.class, enrollmentId)).isEqualTo("REJECTED");
+    }
+
+    @Test
+    void emptyReportCannotBeReviewedOrClosed() throws Exception {
+        String enrollmentId = enrollment("REPORTED");
+        frozenCohort(enrollmentId);
+        jdbc.update("""
+                INSERT INTO validation_cohort_report
+                    (id,researcher_id,project_code,artifact_sha256,snapshot_sha256,enrollment_ids_json,
+                     report_json,created_at)
+                VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
+                """, java.util.UUID.randomUUID().toString(), researcherId, PROJECT, "a".repeat(64),
+                "b".repeat(64), "[\"" + enrollmentId + "\"]", "{}");
+
+        mockMvc.perform(post("/api/research/validation-cohort/{id}/workflow", enrollmentId)
+                        .session(login("doctor"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(comment("START_REVIEW", "开始复核")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
     }
 
     @Test
@@ -272,6 +299,21 @@ class ValidationWorkflowApiTest {
                 VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP,'APPROVED',?)
                 """, id, PROJECT, subjectId, researcherId, "ETHICS-WF", adminId, status);
         return id;
+    }
+
+    private void frozenCohort(String enrollmentId) {
+        String cohortId = java.util.UUID.randomUUID().toString();
+        jdbc.update("""
+                INSERT INTO research_cohort_version
+                    (id,project_code,version_no,name,status,criteria_json,preview_case_count,
+                     frozen_case_count,created_by,created_at,frozen_by,frozen_at)
+                VALUES (?,?,?,?, 'FROZEN','{}',1,1,?,CURRENT_TIMESTAMP,?,CURRENT_TIMESTAMP)
+                """, cohortId, PROJECT, 1, "Workflow fixture", adminId, adminId);
+        jdbc.update("""
+                INSERT INTO research_cohort_case
+                    (cohort_version_id,subject_id,enrollment_id,case_code)
+                VALUES (?,?,?,?)
+                """, cohortId, subjectId, enrollmentId, "CASE-" + cohortId.substring(0, 8));
     }
 
     private String comment(String action, String comment) throws Exception {
