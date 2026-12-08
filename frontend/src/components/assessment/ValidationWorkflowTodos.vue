@@ -6,6 +6,7 @@
     </template>
     <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon />
     <el-skeleton v-else-if="loading && items.length === 0" :rows="3" animated />
+    <p v-else-if="compact && items.length === 0" class="todo-empty">当前没有待处理的验证病例。</p>
     <el-empty v-else-if="items.length === 0" description="当前没有待处理的验证病例。" :image-size="80" />
     <div v-else class="todo-list">
       <button v-for="item in items" :key="item.enrollmentId" class="todo-row" @click="open(item)">
@@ -37,7 +38,8 @@ import { listWorkflowTodos } from '@/api/workflow.js'
 import { useUserStore } from '@/stores/user.js'
 
 const props = defineProps({
-  refreshKey: { type: Number, default: 0 }
+  refreshKey: { type: Number, default: 0 },
+  compact: { type: Boolean, default: false }
 })
 const user = useUserStore()
 const router = useRouter()
@@ -82,6 +84,7 @@ onMounted(load)
 </script>
 
 <style scoped>
+.todo-empty { margin: 0; padding: 10px 24px 16px; color: var(--ink-700); }
 .todo-list { display: grid; }
 .todo-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 0; border-bottom: 1px solid var(--border-color); background: transparent; text-align: left; cursor: pointer; }
 .todo-row:last-child { border-bottom: 0; }

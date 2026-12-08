@@ -197,6 +197,7 @@
           <DataCard title="时点图谱测试样例">
             <el-button @click="graphSource = { example: 'before-index' }">索引前可用</el-button>
             <el-button @click="graphSource = { example: 'unknown-availability' }">可用时间未知</el-button>
+            <el-button type="primary" plain @click="router.push({ name: 'EvidenceReplay' })">个案证据回放</el-button>
           </DataCard>
         </div>
       </el-tab-pane>

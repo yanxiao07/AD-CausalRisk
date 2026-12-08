@@ -7,23 +7,25 @@
     >
       <template #extra>
         <span class="admin-updated">数据截至 {{ lastUpdatedText }}</span>
-        <el-button @click="router.push({ name: 'ValidationAuthorization' })">验证资料授权</el-button>
         <el-button :icon="Refresh" :loading="refreshing" @click="manualRefresh">
           手动刷新
         </el-button>
       </template>
     </PageHeader>
 
-    <article class="panel">
-      <header class="panel__head">
-        <div>
-          <h2>患者账号待发放</h2>
-          <p>{{ requestsFailed ? '申请列表暂不可用，请打开账号管理重试。'
-            : pendingAccounts == null ? '正在读取申请…' : `当前有 ${pendingAccounts} 份待处理申请` }}</p>
-        </div>
-        <el-button type="primary" @click="router.push('/admin/users?tab=patientRequests')">处理申请</el-button>
-      </header>
-    </article>
+    <nav class="admin-entries" aria-label="管理工作入口">
+      <RouterLink class="panel admin-entry" :to="{ name: 'UserAdmin', query: { tab: 'patientRequests' } }">
+        <strong>患者账号申请</strong>
+        <span>{{ requestsFailed ? '申请列表暂不可用，打开后可重试'
+          : pendingAccounts == null ? '正在读取申请…' : `${pendingAccounts} 份待处理申请` }}</span>
+      </RouterLink>
+      <RouterLink class="panel admin-entry" :to="{ name: 'PatientIdentity' }">
+        <strong>多档案身份核对</strong><span>核对档案归属和主索引</span>
+      </RouterLink>
+      <RouterLink class="panel admin-entry" :to="{ name: 'ValidationAuthorization' }">
+        <strong>验证资料授权</strong><span>管理项目、成员与病例访问范围</span>
+      </RouterLink>
+    </nav>
 
     <div class="admin-grid admin-grid--metrics">
       <article v-for="metric in metrics" :key="metric.key" class="panel metric">
@@ -387,6 +389,14 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 16px;
 }
+
+.admin-entries {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px;
+}
+.admin-entry { display: grid; gap: 5px; align-content: center; min-height: 82px; color: var(--brand-700); }
+.admin-entry span { color: var(--ink-700); font-size: .86rem; }
+.admin-entry:hover { border-color: var(--brand-600); }
+.admin-entry:focus-visible { outline: 2px solid var(--brand-700); outline-offset: 2px; }
 
 .admin-grid--metrics {
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

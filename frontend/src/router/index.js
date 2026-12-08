@@ -15,6 +15,12 @@ const routes = [
     meta: { title: '登录', layout: 'blank', public: true }
   },
   {
+    path: '/evidence-replay',
+    name: 'EvidenceReplay',
+    component: () => import('../views/EvidenceReplay.vue'),
+    meta: { title: '个案证据回放', layout: 'blank', public: true }
+  },
+  {
     path: '/401',
     name: 'Exception401',
     component: () => import('../views/exception/401.vue'),
@@ -228,7 +234,8 @@ const router = createRouter({
   history: createWebHistory(),
   routes,
   // 浏览器后退时恢复原来的滚动位置；普通跳转回到顶部
-  scrollBehavior: (to, from, savedPosition) => savedPosition || { top: 0 }
+  scrollBehavior: (to, from, savedPosition) => savedPosition ||
+    (to.name === 'EvidenceReplay' && ['#case', '#handoff'].includes(to.hash) ? { el: to.hash } : { top: 0 })
 })
 
 router.beforeEach((to) => {

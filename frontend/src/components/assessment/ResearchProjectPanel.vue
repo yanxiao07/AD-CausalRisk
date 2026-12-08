@@ -1,12 +1,13 @@
 <template>
   <DataCard title="研究项目与授权主数据"
-    subtitle="项目必须处于 ACTIVE、批件在有效期内，且研究员为有效成员；旧授权需重新核验后才能进入验证队列。">
+    subtitle="项目须启用、批件须在有效期内，且研究员为有效成员。旧授权需重新核验。">
     <template #header-extra>
       <el-button type="primary" @click="openCreate">新建项目</el-button>
       <el-button :loading="loading" @click="load">刷新</el-button>
     </template>
     <el-alert v-if="error" type="error" :title="error" :closable="false" />
     <el-skeleton v-else-if="loading && !projects.length" :rows="3" animated />
+    <p v-else-if="compact && !projects.length" class="form-hint">暂无研究项目。请先新建项目，再登记批件并加入成员。</p>
     <el-empty v-else-if="!projects.length" description="还没有研究项目。先创建项目、登记批件并加入研究员成员。" />
     <el-table v-else :data="projects" row-key="projectCode" v-loading="loading">
       <el-table-column prop="projectCode" label="项目编号" min-width="140" />
@@ -125,6 +126,8 @@ import {
 
 const statusLabels = { ACTIVE: '启用', SUSPENDED: '暂停', ARCHIVED: '归档', REVIEW_REQUIRED: '待复核' }
 const roleLabels = { RESEARCHER: '研究员', DOCTOR: '医生', ADMIN: '管理员' }
+defineProps({ compact: { type: Boolean, default: false } })
+
 const projects = ref([])
 const loading = ref(false)
 const saving = ref(false)

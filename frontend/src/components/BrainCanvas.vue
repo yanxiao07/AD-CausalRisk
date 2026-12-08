@@ -1,7 +1,7 @@
 <template>
   <!-- The 3D stage markup is the reviewed single-file design, verbatim. The animation
        only runs while `isActive`; the parent owns the layout transition. -->
-<main class="brain-stage" id="brain-scene" aria-label="AD-CausalRisk 三维水晶大脑探索视图" :aria-hidden="!isActive" :inert="!isActive">
+<component :is="preview ? 'div' : 'main'" ref="stage" class="brain-stage" :id="sceneId('brain-scene')" :class="{ 'brain-stage--preview': preview }" aria-label="AD-CausalRisk 三维水晶大脑探索视图" :aria-hidden="!isActive" :inert="!isActive">
 
   <div class="backdrop" aria-hidden="true">
     <span class="wash wash-a"></span>
@@ -17,14 +17,14 @@
     返回登录
   </button>
 
-  <div class="canvas-shell" id="canvas-shell" tabindex="0" role="img"
+  <div class="canvas-shell" :id="sceneId('canvas-shell')" tabindex="0" role="img"
        aria-label="可拖动旋转的三维水晶大脑模型">
-    <canvas id="brain-canvas"></canvas>
+    <canvas :id="sceneId('brain-canvas')"></canvas>
   </div>
 
-  <svg class="leader-layer" id="leader-layer" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
+  <svg class="leader-layer" :id="sceneId('leader-layer')" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
 
-  <div class="labels" id="labels">
+  <div class="labels" :id="sceneId('labels')">
     <div v-for="(entry, anchor) in exploreDetails" :key="anchor" class="brain-label" :data-anchor="anchor">
       <button class="label-chip" type="button" aria-pressed="false" aria-haspopup="dialog" aria-controls="detail-drawer"
         @click.stop="$emit('detail', anchor, $event.currentTarget)">
@@ -33,28 +33,28 @@
     </div>
   </div>
 
-  <div class="scene-hint" id="scene-hint" aria-hidden="true">
+  <div class="scene-hint" :id="sceneId('scene-hint')" aria-hidden="true">
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M5.3 7.2V3.9a1.15 1.15 0 0 1 2.3 0v2.8-4.1a1.15 1.15 0 0 1 2.3 0v4.1-2.9a1.15 1.15 0 0 1 2.3 0v5.3c0 3-1.8 4.7-4.6 4.7-2.2 0-3.5-1.1-4.7-3.1L1.7 8.8c-.4-.7-.2-1.4.4-1.8.6-.4 1.3-.2 1.8.4l1.4 1.8" stroke="currentColor" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
     <span>拖动旋转 · 选择标签查看项目能力</span>
   </div>
 
-  <div class="credit" id="credit" hidden>
+  <div class="credit" :id="sceneId('credit')" hidden>
     <a href="https://github.com/itayinbarr/brainproject" target="_blank" rel="noreferrer noopener">Z-Anatomy / BodyParts3D</a>
     · CC BY-SA 4.0
   </div>
 
-  <div class="loading" id="loading" role="status" aria-live="polite">
+  <div class="loading" :id="sceneId('loading')" role="status" aria-live="polite">
     <span class="loader-mark" aria-hidden="true"></span>
     <div class="load-copy">
       <p>构建晶体大脑</p>
-      <small id="load-status">加载解剖模型 · 0%</small>
-      <div class="load-track" aria-hidden="true"><i id="load-progress"></i></div>
+      <small :id="sceneId('load-status')">加载解剖模型 · 0%</small>
+      <div class="load-track" aria-hidden="true"><i :id="sceneId('load-progress')"></i></div>
     </div>
   </div>
 
-  <div class="scene-error" id="scene-error" hidden>
+  <div class="scene-error" :id="sceneId('scene-error')" hidden>
     <strong>当前浏览器无法创建 3D 场景</strong>
     请使用支持 WebGL 的现代浏览器打开，例如最新版 Chrome、Edge 或 Safari。
   </div>
@@ -64,7 +64,7 @@
     <div class="noscript-note"><strong>需要启用 JavaScript</strong><br>启用后即可查看并拖动这颗水晶大脑。</div>
   </noscript>
 
-</main>
+</component>
 </template>
 
 <script setup>
@@ -76,7 +76,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
-import { onMounted, onUnmounted, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 
 import brainModelUrl from '@/assets/brain.glb?url'
 import { exploreDetails } from '@/data/exploreDetails'
@@ -84,9 +84,14 @@ import { exploreDetails } from '@/data/exploreDetails'
 const props = defineProps({
   /** When true the render loop runs; when false the scene is frozen (login state). */
   isActive: { type: Boolean, default: false },
+  preview: { type: Boolean, default: false },
+  paused: { type: Boolean, default: false },
 })
 
 defineEmits(['close', 'detail'])
+
+const stage = ref(null)
+const sceneId = name => props.preview ? `replay-${name}` : name
 
 // 诊断日志只在开发环境输出：生产构建控制台保持干净（降级已由 UI 状态提示）。
 const devWarn = (...args) => {
@@ -97,6 +102,9 @@ const devWarn = (...args) => {
 const listenerDisposers = []
 const pendingTimeouts = new Set()
 let resizeObserver = null
+let previewObserver = null
+let activeDecoder = null
+let disposed = false
 let rendererRef = null
 let sceneRef = null
 let api = null
@@ -144,7 +152,7 @@ const MODEL_URLS = [
 // Draco 解码器随 public/draco 一起发布：内网/离线环境不再依赖 jsDelivr CDN。
 const DRACO_PATH = `${import.meta.env.BASE_URL}draco/`;
 const ANATOMY_CATEGORIES = new Set(['cortex', 'cerebellum', 'brainstem']);
-const PREFERS_REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
 const MOBILE_QUERY = window.matchMedia('(max-width: 767px)');
 // Mobile checks still drive renderer/particle budgets, but the real atlas now loads everywhere.
 const MODEL_LITE_QUERY = window.matchMedia('(max-width: 1024px), (pointer: coarse)');
@@ -155,17 +163,17 @@ const PARTICLE_LITE_QUERY = window.matchMedia('(max-width: 767px), (max-width: 1
 const VIEW_AZIMUTH = THREE.MathUtils.degToRad(64);
 const VIEW_ELEVATION = THREE.MathUtils.degToRad(8);
 
-const canvas = document.getElementById('brain-canvas');
-const shell = document.getElementById('canvas-shell');
-const labelsRoot = document.getElementById('labels');
-const loading = document.getElementById('loading');
-const loadStatus = document.getElementById('load-status');
-const loadProgress = document.getElementById('load-progress');
-const credit = document.getElementById('credit');
-const hint = document.getElementById('scene-hint');
-const errorPanel = document.getElementById('scene-error');
-const leaderLayer = document.getElementById('leader-layer');
-const stageRoot = document.getElementById('brain-scene');
+const stageRoot = stage.value;
+const canvas = stageRoot.querySelector('#' + sceneId('brain-canvas'));
+const shell = stageRoot.querySelector('#' + sceneId('canvas-shell'));
+const labelsRoot = stageRoot.querySelector('#' + sceneId('labels'));
+const loading = stageRoot.querySelector('#' + sceneId('loading'));
+const loadStatus = stageRoot.querySelector('#' + sceneId('load-status'));
+const loadProgress = stageRoot.querySelector('#' + sceneId('load-progress'));
+const credit = stageRoot.querySelector('#' + sceneId('credit'));
+const hint = stageRoot.querySelector('#' + sceneId('scene-hint'));
+const errorPanel = stageRoot.querySelector('#' + sceneId('scene-error'));
+const leaderLayer = stageRoot.querySelector('#' + sceneId('leader-layer'));
 if (window.matchMedia('(pointer: coarse)').matches) {
   const hintCopy = hint.querySelector('span');
   if (hintCopy) hintCopy.textContent = '单指拖动 · 轻触标签查看详情';
@@ -210,7 +218,7 @@ const anchorObjects = {
   risk: new THREE.Vector3(-0.4, -0.67, 0.54),
   explain: new THREE.Vector3(0.78, -0.52, 0.3)
 };
-const labelEls = Array.from(document.querySelectorAll('.brain-label'));
+const labelEls = Array.from(stageRoot.querySelectorAll('.brain-label'));
 const leaderParts = new Map();
 const state = {
   ready: false,
@@ -286,7 +294,7 @@ if (renderer) {
 }
 
 function init(){
-  renderer.setPixelRatio(MODEL_LITE_QUERY.matches ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 1.9));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, props.preview || MODEL_LITE_QUERY.matches ? 1.5 : 1.9));
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -301,12 +309,12 @@ function init(){
 
   setupLights();
   buildLeaderElements();
-  initLabelInteraction();
+  if (!props.preview) initLabelInteraction();
   camera.position.set(0, 0, 8);
   camera.lookAt(0, 0, 0);
 
   resize();
-  bindPointerInteraction();
+  if (!props.preview) bindPointerInteraction();
 
   trackListener(window, 'resize', resize, { passive: true });
   if (window.ResizeObserver) {
@@ -563,6 +571,7 @@ function finishLoading(hasRealModel){
   state.ready = true;
   setLoading(100, hasRealModel ? '晶体结构已就绪' : '已生成晶体结构');
   credit.hidden = !hasRealModel;
+  if (hasRealModel) stageRoot.dataset.modelReady = 'true';
   labelsRoot.classList.add('is-live');
   leaderLayer.classList.add('is-live');
   trackTimeout(() => {
@@ -581,6 +590,7 @@ function showError(){
 /* ============================ model loading ============================ */
 async function loadAnatomy(){
   const draco = new DRACOLoader();
+  activeDecoder = draco;
   draco.setDecoderPath(DRACO_PATH);
   const loader = new GLTFLoader();
   loader.setDRACOLoader(draco);
@@ -604,8 +614,8 @@ async function loadAnatomy(){
 
   const failover = (error) => {
     devWarn('[Crystal Brain] anatomy request failed', MODEL_URLS[urlIndex - 1], error && error.message || error);
-    if (settled) return;
-    if (urlIndex < MODEL_URLS.length) {
+    if (settled || disposed) return;
+    if (urlIndex < (props.preview ? 1 : MODEL_URLS.length)) {
       attempt(urlIndex++);
     } else {
       settled = true;
@@ -621,17 +631,29 @@ async function loadAnatomy(){
     setLoading(6 + index * 2, index === 0 ? '加载解剖模型 · 连接中' : '切换镜像 · 连接中');
     try{
       const gltf = await loader.loadAsync(MODEL_URLS[index], (event) => {
+        if (disposed) return;
         armWatchdog();
         if (event.lengthComputable && event.total > 0) {
           const pct = Math.max(4, Math.min(96, Math.round(event.loaded / event.total * 92)));
           setLoading(pct, '加载解剖模型 · ' + pct + '%');
         }
       });
+      if (disposed) {
+        gltf.scene.traverse((object) => {
+          object.geometry?.dispose();
+          for (const material of [object.material].flat()) material?.dispose();
+        });
+        return;
+      }
       if (settled) return;
       settled = true;
       if (watchdog) trackClearTimeout(watchdog);
       const isReal = buildRealBrain(gltf);
       finishLoading(isReal);
+      if (props.preview) {
+        renderer.render(scene, camera);
+        api?.refreshPreview?.();
+      }
     }catch(error){
       failover(error);
     }
@@ -1350,7 +1372,7 @@ function resize(){
   const aspect = width / height;
   state.sceneWidth = width;
   state.sceneHeight = height;
-  renderer.setPixelRatio(MODEL_LITE_QUERY.matches ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 1.9));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, props.preview || MODEL_LITE_QUERY.matches ? 1.5 : 1.9));
   renderer.setSize(width, height, false);
   camera.aspect = aspect;
   camera.fov = aspect < 0.82 ? 36 : 35;
@@ -1363,9 +1385,10 @@ function resize(){
   const lite = MODEL_LITE_QUERY.matches;
   // The restored fallback is the full lobed brain, so phones/tablets get a
   // slightly wider framing than the desktop version.
-  const frameFraction = lite
+  const explorationFrame = lite
     ? (aspect < 0.9 ? 0.74 : 0.78)
     : (aspect < 0.9 ? 0.81 : 0.8);
+  const frameFraction = props.preview ? .91 : explorationFrame;
   const radius = lite ? 1.88 : 1.72;
   const distance = THREE.MathUtils.clamp(
     radius / Math.tan(limitingFov * frameFraction / 2),
@@ -1380,6 +1403,7 @@ function resize(){
   );
   camera.lookAt(0, 0, 0);
   updateLabels();
+  if (props.preview && !running) renderer.render(scene, camera);
 }
 
 function bindPointerInteraction(){
@@ -1402,7 +1426,7 @@ function bindPointerInteraction(){
     look.targetX = state.pointerX * 0.13;
     look.targetY = state.pointerY * 0.08;
 
-    if (!PREFERS_REDUCED) {
+    if (!motionPreference.matches) {
       keyLight.position.x = 4.5 + state.pointerX * 1.12;
       keyLight.position.y = 5.5 - state.pointerY * 0.8;
     }
@@ -1501,6 +1525,8 @@ function updateLabels(){
 }
 
 /* ============================ animate ============================ */
+let previewYaw = 0;
+
 function render(){
   if (!renderer) return;
   // In the fully covered detail state we keep the simulation alive at a low
@@ -1513,12 +1539,13 @@ function render(){
   const dt = Math.min(clock.getDelta(), detailThrottle ? 0.12 : 0.05);
   const elapsed = clock.elapsedTime;
 
-  if (!PREFERS_REDUCED) {
+  if (!motionPreference.matches) {
     look.x += (look.targetX - look.x) * 0.075;
     look.y += (look.targetY - look.y) * 0.075;
     const sway = Math.sin(elapsed * 0.23) * 0.045;
     const lift = Math.cos(elapsed * 0.33) * 0.012;
-    const desiredY = AUTO_BASE_Y + state.manualYaw + look.x + sway;
+    if (props.preview) previewYaw += dt * 0.22;
+    const desiredY = AUTO_BASE_Y + previewYaw + state.manualYaw + look.x + sway;
     const desiredX = AUTO_BASE_X + state.manualPitch + look.y + lift;
     // Lighter damping makes dragging feel direct rather than weighted.
     root.rotation.y += (desiredY - root.rotation.y) * 0.18;
@@ -1527,14 +1554,14 @@ function render(){
   } else {
     look.x = 0;
     look.y = 0;
-    const desiredY = AUTO_BASE_Y + state.manualYaw;
+    const desiredY = AUTO_BASE_Y + previewYaw + state.manualYaw;
     const desiredX = AUTO_BASE_X + state.manualPitch;
     root.rotation.y += (desiredY - root.rotation.y) * 0.22;
     root.rotation.x += (desiredX - root.rotation.x) * 0.22;
     root.position.y = 0;
   }
 
-  if (!PREFERS_REDUCED) {
+  if (!motionPreference.matches) {
     updateSignalParticles(dt);
   }
 
@@ -1562,7 +1589,7 @@ shell.addEventListener('keydown', (event) => {
 preloadBrain();
 
 /* Public bridge used by the integrated login shell. */
-window.ADBrain = {
+api = {
   start: startBrain,
   stop: stopBrain,
   resize,
@@ -1572,39 +1599,57 @@ window.ADBrain = {
   isRunning: function(){ return running; },
   isThrottled: function(){ return detailThrottle; }
 };
-window.dispatchEvent(new CustomEvent('ad-brain-ready'));
-if (window.__ADBrainRequested) startBrain();
+if (props.preview) {
+  let inView = false;
+  const syncPreview = () => {
+    if (inView && props.isActive && !props.paused && stageRoot.dataset.modelReady &&
+        !document.hidden && !motionPreference.matches) startBrain();
+    else stopBrain();
+  };
+  api.refreshPreview = syncPreview;
+  trackListener(motionPreference, 'change', syncPreview);
+  trackListener(document, 'visibilitychange', syncPreview);
+  previewObserver = new IntersectionObserver(([entry]) => {
+    inView = entry.isIntersecting;
+    syncPreview();
+  });
+  previewObserver.observe(stageRoot);
+} else {
+  window.ADBrain = api;
+  window.dispatchEvent(new CustomEvent('ad-brain-ready'));
+  if (window.__ADBrainRequested) startBrain();
+}
 
 /* A tiny boot guard for CDN module failure. The main module logs and replaces
    the loader; this only catches a scenario where the module never executes. */
 trackTimeout(() => {
   if (!anatomyStarted || state.ready) return;
   if (!state.ready && loading && !loading.classList.contains('is-done')) {
-    const status = document.getElementById('load-status');
+    const status = loadStatus;
     if (status && /连接中|0%/.test(status.textContent || '')) {
       status.textContent = '资源加载较慢，请检查网络或尝试刷新';
     }
   }
 }, 18000);
-  // Expose the module's own public bridge (window.ADBrain) to the component.
   rendererRef = renderer
   sceneRef = scene
-  api = window.ADBrain || null
 
   // The stage is laid out from mount (hidden via opacity/visibility, never display:none),
   // but the first frame still needs an explicit size so the canvas cannot start at 0×0.
   // Measure now, then again next frame in case fonts or safe-area insets settle.
   if (api) {
     api.resize()
-    if (props.isActive) api.start()
+    if (props.isActive && !props.preview) api.start()
     window.requestAnimationFrame(() => api && api.resize())
   }
 })
 
+watch(() => props.paused, () => api?.refreshPreview?.())
+
 watch(
   () => props.isActive,
   (active) => {
-    if (!api) return
+    if (!api || props.preview) return
     if (active) {
       // Entering the two-screen state changes the stage box (it slides in from the right).
       // Size the renderer to the settled box and update the projection matrix before the
@@ -1623,6 +1668,9 @@ watch(
 )
 
 onUnmounted(() => {
+  disposed = true
+  previewObserver?.disconnect()
+  activeDecoder?.dispose()
   // 1) stop the render loop and drop the label/hold state
   if (api) {
     api.stop()
@@ -1652,7 +1700,7 @@ onUnmounted(() => {
   rendererRef = null
   sceneRef = null
 
-  delete window.ADBrain
+  if (window.ADBrain === api) delete window.ADBrain
   api = null
 })
 </script>

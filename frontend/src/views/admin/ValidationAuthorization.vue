@@ -1,9 +1,9 @@
 <template>
   <div class="authorization-page">
     <PageHeader back title="验证资料授权" subtitle="先维护研究项目与成员，再按项目登记病例访问范围。" />
-    <ValidationWorkflowTodos />
+    <ValidationWorkflowTodos compact />
+    <ResearchProjectPanel compact />
     <ExpiringApprovals />
-    <ResearchProjectPanel />
     <ValidationCohort />
   </div>
 </template>

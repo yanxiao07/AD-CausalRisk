@@ -16,6 +16,7 @@
     "axios": "^1.20.0",
     "echarts": "^6.1.0",
     "element-plus": "^2.9.0",
+    "gsap": "3.15.1",
     "pinia": "^4.0.3",
     "pinia-plugin-persistedstate": "^4.7.1",
     "three": "^0.186.0",

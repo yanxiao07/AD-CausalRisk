@@ -25,7 +25,7 @@
     </div>
 
     <div v-else-if="workbench" class="queue-grid">
-      <section class="queue-card queue-card--risk">
+      <section v-if="totalHighRisk > 0" class="queue-card queue-card--risk">
         <header class="queue-card__head">
           <span class="queue-card__label"><el-icon><Warning /></el-icon>高危未复核</span>
           <strong class="queue-card__count">{{ totalHighRisk }}</strong>
@@ -46,9 +46,10 @@
               <span class="queue-items__side">{{ item.title }}</span>
             </button>
           </li>
-          <li v-if="!highRiskItems.length" class="queue-items__empty">当前没有高危未复核。</li>
         </ul>
       </section>
+
+      <p v-else class="queue-normal"><el-icon><CircleCheck /></el-icon>当前没有高危未复核</p>
 
       <section v-for="card in cards" :key="card.key" class="queue-card">
         <header class="queue-card__head">
@@ -62,7 +63,10 @@
           <li v-for="item in card.queue.items" :key="item.target + item.subjectId">
             <button type="button" @click="go(item.target)">
               <span class="queue-items__main">{{ item.alias || item.subjectCode }}</span>
-              <span class="queue-items__side">{{ item.detail || item.title }}</span>
+              <span v-if="card.key === 'quality'" class="queue-items__side" :title="item.detail">
+                {{ qualitySummary(item.detail || item.title) }}
+              </span>
+              <span v-else class="queue-items__side">{{ item.detail || item.title }}</span>
             </button>
           </li>
           <li v-if="!card.queue.items.length" class="queue-items__empty">{{ card.empty }}</li>
@@ -85,6 +89,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ArrowRight,
+  CircleCheck,
   Document,
   DocumentChecked,
   FirstAidKit,
@@ -95,7 +100,7 @@ import {
 } from '@element-plus/icons-vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import { getDoctorWorkbench } from '@/api/dashboard.js'
-import { formatDateTime } from '@/utils/datetime.js'
+import { featureFields } from '@/components/subject/featureFields.js'
 
 const router = useRouter()
 const loading = ref(true)
@@ -154,7 +159,7 @@ const cards = computed(() => [
     hint: '评估任务失败，需检查输入或评估服务。',
     empty: '没有失败任务。'
   }
-])
+].sort((left, right) => Number(right.queue.count > 0) - Number(left.queue.count > 0)))
 
 function emptyQueue(key) {
   return { key, count: 0, items: [], target: '' }
@@ -164,8 +169,20 @@ function go(target) {
   if (target) router.push(target)
 }
 
-function formatItemTime(value) {
-  return value ? formatDateTime(value) : ''
+function qualitySummary(value) {
+  if (!value) return '请查看档案的质控记录'
+  let items = [value]
+  try {
+    const parsed = JSON.parse(value)
+    if (Array.isArray(parsed)) items = parsed
+  } catch {
+    // Older workbench responses may already contain a readable message.
+  }
+  const issues = items.filter(item => typeof item === 'string' && item.trim())
+  const translated = issues.map(issue => issue.replace(
+    /\b[A-Z][A-Z0-9_]+\b/g, key => featureFields[key]?.label || key
+  ))
+  return translated.join('、') || '请查看档案的质控记录'
 }
 
 async function load() {
@@ -199,6 +216,13 @@ onMounted(load)
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
+
+.queue-normal {
+  display: flex; grid-column: 1 / -1; align-items: center; gap: 8px;
+  margin: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--r-sm);
+  color: var(--ink-700); background: var(--surface); font-size: .87rem;
+}
+.queue-normal .el-icon { color: var(--success); }
 
 .queue-skeleton {
   padding: 18px;
