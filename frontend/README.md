@@ -16,6 +16,17 @@ npm run build
 
 默认开发地址为 `http://localhost:5173`，Vite 把 `/api` 转发到 Java 的 `http://localhost:8080`。Java 启动及数据库配置见[后端 README](../backend/README.md)。后端不可用时显示请求错误。
 
+本机演练可在同一 Edge 浏览器配置中分别打开以下地址。四个地址接入同一套演练数据，Java 登录会话按主机名隔离。若演练使用 5176 端口，把主机名和端口里的 `5173` 都改为 `5176`。远程站点并行登录可使用不同的浏览器配置文件。
+
+| 演练账号 | 默认开发端口的直接登录地址 |
+| --- | --- |
+| 医生 | [打开医生窗口](http://adcr-doctor-5173.localhost:5173/login) |
+| 管理员 | [打开管理员窗口](http://adcr-admin-5173.localhost:5173/login) |
+| 研究员 | [打开研究员窗口](http://adcr-researcher-5173.localhost:5173/login) |
+| 患者 | [打开患者窗口](http://adcr-patient-5173.localhost:5173/login) |
+
+在同一浏览器配置中重复打开同一个主机名会共用登录会话。使用开发环境地址时，主机名只隔离会话，账号角色和档案权限仍由 Java 校验。
+
 ## 当前界面与接入规则
 
 - 登录和当前用户信息来自 Java。菜单按 `/api/me` 返回的角色和菜单生成；对象权限由 Java 校验。
@@ -61,6 +72,12 @@ npm run dev -- --port 5199
 ```sh
 node scripts/e2e-roles.mjs
 npm run test:task-page
+```
+
+检查本机多账号会话时，为隔离演练实例设置 `E2E_BASE`（默认 `http://127.0.0.1:5173`）、`E2E_CHROME`（Edge 可执行文件）和 `E2E_DEMO_PASSWORD`（演练实例中四个默认角色账号的密码），然后在 `frontend/` 执行：
+
+```sh
+node scripts/e2e-account-windows.mjs
 ```
 
 图谱检查默认访问 5204；若沿用 5199，设置 `E2E_BASE=http://127.0.0.1:5199` 后运行 `node scripts/e2e-graph-interaction.mjs`。
