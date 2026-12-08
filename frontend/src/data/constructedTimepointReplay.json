@@ -1,0 +1,457 @@
+{
+  "before-index": {
+    "indexDate": "2020-01-03",
+    "snapshotAvailabilityPolicy": "AS_OF_INDEX",
+    "graphProtocolSha256": "ee74d09fff5f530e086dff5c0f3dd49513ffe6db42cb6ef8f05c8a4799413c49",
+    "nodes": [
+      {
+        "feature": "age_years",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-age_years",
+        "evidenceRef": "CONSTRUCTED-EV-age_years",
+        "qc": "NOT_APPLICABLE",
+        "completion": "NOT_APPLICABLE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "education_years",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-education_years",
+        "evidenceRef": "CONSTRUCTED-EV-education_years",
+        "qc": "NOT_APPLICABLE",
+        "completion": "NOT_APPLICABLE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "mmse",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-mmse",
+        "evidenceRef": "CONSTRUCTED-EV-mmse",
+        "qc": "PASS",
+        "completion": "COMPLETE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "cdr_sb",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-cdr_sb",
+        "evidenceRef": "CONSTRUCTED-EV-cdr_sb",
+        "qc": "PASS",
+        "completion": "COMPLETE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "cdr_global",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-cdr_global",
+        "evidenceRef": "CONSTRUCTED-EV-cdr_global",
+        "qc": "PASS",
+        "completion": "COMPLETE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "adas__total13",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-adas__total13",
+        "evidenceRef": "CONSTRUCTED-EV-adas__total13",
+        "qc": "PASS",
+        "completion": "COMPLETE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "faq__faqtotal",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-faq__faqtotal",
+        "evidenceRef": "CONSTRUCTED-EV-faq__faqtotal",
+        "qc": "PASS",
+        "completion": "COMPLETE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "apoe4_count",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-apoe4_count",
+        "evidenceRef": "CONSTRUCTED-EV-apoe4_count",
+        "qc": "PASS",
+        "completion": "NOT_APPLICABLE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "mri_left_hippocampus_volume",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-mri_left_hippocampus_volume",
+        "evidenceRef": "CONSTRUCTED-EV-mri_left_hippocampus_volume",
+        "qc": "PASS",
+        "completion": "NOT_APPLICABLE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "mri_right_hippocampus_volume",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-mri_right_hippocampus_volume",
+        "evidenceRef": "CONSTRUCTED-EV-mri_right_hippocampus_volume",
+        "qc": "PASS",
+        "completion": "NOT_APPLICABLE",
+        "dateBasis": "MEASUREMENT_DATE"
+      }
+    ],
+    "edges": [
+      {
+        "source": "age_years",
+        "target": "mri_left_hippocampus_volume",
+        "status": "USED"
+      },
+      {
+        "source": "education_years",
+        "target": "mri_left_hippocampus_volume",
+        "status": "USED"
+      },
+      {
+        "source": "apoe4_count",
+        "target": "mri_left_hippocampus_volume",
+        "status": "USED"
+      },
+      {
+        "source": "age_years",
+        "target": "mmse",
+        "status": "USED"
+      },
+      {
+        "source": "education_years",
+        "target": "mmse",
+        "status": "USED"
+      },
+      {
+        "source": "apoe4_count",
+        "target": "mmse",
+        "status": "USED"
+      },
+      {
+        "source": "mri_left_hippocampus_volume",
+        "target": "mmse",
+        "status": "USED"
+      },
+      {
+        "source": "age_years",
+        "target": "cdr_sb",
+        "status": "USED"
+      },
+      {
+        "source": "education_years",
+        "target": "cdr_sb",
+        "status": "USED"
+      },
+      {
+        "source": "apoe4_count",
+        "target": "cdr_sb",
+        "status": "USED"
+      },
+      {
+        "source": "mri_left_hippocampus_volume",
+        "target": "cdr_sb",
+        "status": "USED"
+      }
+    ],
+    "issues": [],
+    "example": "before-index",
+    "dataScope": "CONSTRUCTED_EXAMPLE",
+    "status": "COMPUTED_CONSTRUCTED",
+    "cif": [
+      0.6319922964341305,
+      0.3680077035658696,
+      2.3081533884080533e-17
+    ],
+    "explanation": {
+      "source": "mri_left_hippocampus_volume",
+      "target": "mmse",
+      "semantics": "prespecified_directed_predictive_route",
+      "active": true,
+      "inputObserved": {
+        "age_years": true,
+        "education_years": true,
+        "mmse": true,
+        "cdr_sb": true,
+        "cdr_global": true,
+        "adas__total13": true,
+        "faq__faqtotal": true,
+        "apoe4_count": true,
+        "mri_left_hippocampus_volume": true,
+        "mri_right_hippocampus_volume": true
+      },
+      "effectiveCrossRoutes": [
+        [
+          "age_years",
+          "mri_left_hippocampus_volume"
+        ],
+        [
+          "education_years",
+          "mri_left_hippocampus_volume"
+        ],
+        [
+          "apoe4_count",
+          "mri_left_hippocampus_volume"
+        ],
+        [
+          "age_years",
+          "mmse"
+        ],
+        [
+          "education_years",
+          "mmse"
+        ],
+        [
+          "apoe4_count",
+          "mmse"
+        ],
+        [
+          "mri_left_hippocampus_volume",
+          "mmse"
+        ],
+        [
+          "age_years",
+          "cdr_sb"
+        ],
+        [
+          "education_years",
+          "cdr_sb"
+        ],
+        [
+          "apoe4_count",
+          "cdr_sb"
+        ],
+        [
+          "mri_left_hippocampus_volume",
+          "cdr_sb"
+        ]
+      ],
+      "attention": [
+        0.2,
+        0.2
+      ],
+      "adAndOtherCifDeltaWithoutRoute": [
+        0.0017320735163789402,
+        -0.0017320735163790513
+      ],
+      "calculationSha256": "5f5a0ab7a52e070afd3693d4515f8a489bef1fae621446a515438290d136e808"
+    },
+    "blockers": [],
+    "snapshotSha256": "ff6cac48a4f3988fc6ef9578a6d909c0c913da5e60c0fd7b916bd7b2111c6fc1"
+  },
+  "unknown-availability": {
+    "indexDate": "2020-01-03",
+    "snapshotAvailabilityPolicy": "AS_OF_INDEX",
+    "graphProtocolSha256": "ee74d09fff5f530e086dff5c0f3dd49513ffe6db42cb6ef8f05c8a4799413c49",
+    "nodes": [
+      {
+        "feature": "age_years",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-age_years",
+        "evidenceRef": "CONSTRUCTED-EV-age_years",
+        "qc": "NOT_APPLICABLE",
+        "completion": "NOT_APPLICABLE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "education_years",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-education_years",
+        "evidenceRef": "CONSTRUCTED-EV-education_years",
+        "qc": "NOT_APPLICABLE",
+        "completion": "NOT_APPLICABLE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "mmse",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-mmse",
+        "evidenceRef": "CONSTRUCTED-EV-mmse",
+        "qc": "PASS",
+        "completion": "COMPLETE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "cdr_sb",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-cdr_sb",
+        "evidenceRef": "CONSTRUCTED-EV-cdr_sb",
+        "qc": "PASS",
+        "completion": "COMPLETE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "cdr_global",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-cdr_global",
+        "evidenceRef": "CONSTRUCTED-EV-cdr_global",
+        "qc": "PASS",
+        "completion": "COMPLETE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "adas__total13",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-adas__total13",
+        "evidenceRef": "CONSTRUCTED-EV-adas__total13",
+        "qc": "PASS",
+        "completion": "COMPLETE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "faq__faqtotal",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-faq__faqtotal",
+        "evidenceRef": "CONSTRUCTED-EV-faq__faqtotal",
+        "qc": "PASS",
+        "completion": "COMPLETE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "apoe4_count",
+        "status": "AVAILABLE_BEFORE_INDEX",
+        "measuredDate": "2020-01-01",
+        "availableDate": "2020-01-02",
+        "sourceRef": "CONSTRUCTED-SRC-apoe4_count",
+        "evidenceRef": "CONSTRUCTED-EV-apoe4_count",
+        "qc": "PASS",
+        "completion": "NOT_APPLICABLE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "mri_left_hippocampus_volume",
+        "status": "AVAILABILITY_UNKNOWN",
+        "measuredDate": "2020-01-01",
+        "availableDate": null,
+        "sourceRef": "CONSTRUCTED-SRC-mri_left_hippocampus_volume",
+        "evidenceRef": "CONSTRUCTED-EV-mri_left_hippocampus_volume",
+        "qc": "PASS",
+        "completion": "NOT_APPLICABLE",
+        "dateBasis": "MEASUREMENT_DATE"
+      },
+      {
+        "feature": "mri_right_hippocampus_volume",
+        "status": "AVAILABILITY_UNKNOWN",
+        "measuredDate": "2020-01-01",
+        "availableDate": null,
+        "sourceRef": "CONSTRUCTED-SRC-mri_right_hippocampus_volume",
+        "evidenceRef": "CONSTRUCTED-EV-mri_right_hippocampus_volume",
+        "qc": "PASS",
+        "completion": "NOT_APPLICABLE",
+        "dateBasis": "MEASUREMENT_DATE"
+      }
+    ],
+    "edges": [
+      {
+        "source": "age_years",
+        "target": "mri_left_hippocampus_volume",
+        "status": "EVIDENCE_UNAVAILABLE"
+      },
+      {
+        "source": "education_years",
+        "target": "mri_left_hippocampus_volume",
+        "status": "EVIDENCE_UNAVAILABLE"
+      },
+      {
+        "source": "apoe4_count",
+        "target": "mri_left_hippocampus_volume",
+        "status": "EVIDENCE_UNAVAILABLE"
+      },
+      {
+        "source": "age_years",
+        "target": "mmse",
+        "status": "CANDIDATE_ONLY"
+      },
+      {
+        "source": "education_years",
+        "target": "mmse",
+        "status": "CANDIDATE_ONLY"
+      },
+      {
+        "source": "apoe4_count",
+        "target": "mmse",
+        "status": "CANDIDATE_ONLY"
+      },
+      {
+        "source": "mri_left_hippocampus_volume",
+        "target": "mmse",
+        "status": "EVIDENCE_UNAVAILABLE"
+      },
+      {
+        "source": "age_years",
+        "target": "cdr_sb",
+        "status": "CANDIDATE_ONLY"
+      },
+      {
+        "source": "education_years",
+        "target": "cdr_sb",
+        "status": "CANDIDATE_ONLY"
+      },
+      {
+        "source": "apoe4_count",
+        "target": "cdr_sb",
+        "status": "CANDIDATE_ONLY"
+      },
+      {
+        "source": "mri_left_hippocampus_volume",
+        "target": "cdr_sb",
+        "status": "EVIDENCE_UNAVAILABLE"
+      }
+    ],
+    "issues": [
+      {
+        "code": "AVAILABILITY_UNKNOWN",
+        "severity": "BLOCK",
+        "feature": "mri_left_hippocampus_volume",
+        "count": 1
+      },
+      {
+        "code": "AVAILABILITY_UNKNOWN",
+        "severity": "BLOCK",
+        "feature": "mri_right_hippocampus_volume",
+        "count": 1
+      }
+    ],
+    "example": "unknown-availability",
+    "dataScope": "CONSTRUCTED_EXAMPLE",
+    "status": "BLOCKED",
+    "cif": null,
+    "explanation": null,
+    "blockers": [
+      "MISSING_MRI_PATTERN_NOT_PERMITTED"
+    ],
+    "snapshotSha256": "065f49dba60f01a6882cf3337b82adf201368c6b261c9e282873c7acc5716756"
+  }
+}

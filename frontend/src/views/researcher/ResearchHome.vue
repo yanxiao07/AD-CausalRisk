@@ -6,7 +6,6 @@
       :terms="['quality', 'controlled', 'frozen']"
     >
       <template #extra>
-        <el-button type="primary" @click="router.push({ name: 'ResearchEvidence' })">模型验证与更新</el-button>
         <el-button @click="router.push({ name: 'ResearchCohorts' })">项目队列</el-button>
         <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
       </template>
@@ -21,59 +20,51 @@
       class="load-alert"
     />
 
-    <ValidationWorkflowTodos class="workflow-todos" />
+    <DataCard title="研究工作入口" padding="sm">
+      <nav class="research-entry" aria-label="研究工作入口">
+        <RouterLink :to="{ name: 'ResearchEvidence', query: { tab: 'validation' } }">
+          <strong>获授权病例</strong>
+          <span v-if="validationTotal === 0">当前无授权病例</span>
+          <span v-else>查看研究项目中的病例</span>
+        </RouterLink>
+        <RouterLink :to="{ name: 'QcList' }"><strong>数据质控</strong><span>核对资料问题</span></RouterLink>
+        <RouterLink :to="{ name: 'ResearchEvidence', query: { tab: 'table' } }">
+          <strong>打开冻结快照</strong><span>选择受试者及资料版本</span>
+        </RouterLink>
+        <RouterLink :to="{ name: 'TaskList' }"><strong>评估任务</strong><span>处理评估申请和补件</span></RouterLink>
+        <RouterLink :to="{ name: 'ReportList' }"><strong>评估报告</strong><span>回读已保存的评估</span></RouterLink>
+      </nav>
+    </DataCard>
+
+    <ValidationWorkflowTodos compact />
+
+    <DataCard title="质控异常待办" subtitle="核对提醒。被阻断的资料修正后，请重新质控。" padding="none">
+      <template #header-extra>
+        <el-button text type="primary" @click="router.push('/quality')">全部质控</el-button>
+      </template>
+
+      <el-skeleton v-if="loading" :rows="4" animated />
+      <p v-else-if="!qcItems.length" class="compact-state">
+        {{ qcPending == null ? '质控状态暂不可用，请重试。' : '当前没有待处理质控。' }}
+      </p>
+      <div v-else class="qc-list">
+        <div v-for="item in qcItems" :key="item.id" class="qc-row">
+          <div class="qc-row__main">
+            <strong>{{ item.subjectAlias || item.subjectCode || `受试者 ${item.subjectId}` }}</strong>
+            <span>{{ item.subjectCode || '—' }} · {{ formatTime(item.checkedAt) }}</span>
+          </div>
+          <StatusTag :type="item.qualityStatus" />
+          <span class="qc-row__issue">{{ firstIssue(item) }}</span>
+        </div>
+      </div>
+    </DataCard>
 
     <div class="stats">
-      <DataCard v-for="stat in stats" :key="stat.key" hover>
+      <DataCard v-for="stat in stats" :key="stat.key" padding="sm">
         <div class="stat">
           <span class="stat__label">{{ stat.label }}</span>
           <strong class="stat__value">{{ loading ? '…' : stat.value }}</strong>
           <span class="stat__hint">{{ stat.hint }}</span>
-        </div>
-      </DataCard>
-    </div>
-
-    <div class="grid">
-      <DataCard title="质控异常待办" subtitle="核对提醒。被阻断的资料修正后，请重新质控。" padding="none">
-        <template #header-extra>
-          <el-button text type="primary" @click="router.push('/quality')">全部质控</el-button>
-        </template>
-
-        <el-skeleton v-if="loading" :rows="4" animated />
-        <EmptyState
-          v-else-if="qcItems.length === 0"
-          title="没有待处理质控"
-          description="当前没有需关注或被阻断的质控记录。"
-          :icon="Checked"
-        />
-        <div v-else class="qc-list">
-          <div v-for="item in qcItems" :key="item.id" class="qc-row">
-            <div class="qc-row__main">
-              <strong>{{ item.subjectAlias || item.subjectCode || `受试者 ${item.subjectId}` }}</strong>
-              <span>{{ item.subjectCode || '—' }} · {{ formatTime(item.checkedAt) }}</span>
-            </div>
-            <StatusTag :type="item.qualityStatus" />
-            <span class="qc-row__issue">{{ firstIssue(item) }}</span>
-          </div>
-        </div>
-      </DataCard>
-
-      <DataCard title="核验受控研究资料" subtitle="核对另行登记的研究受试者及资料快照。">
-        <div class="batch-card">
-          <div class="batch-card__point">
-            <el-icon><Files /></el-icon>
-            <span>选受试者和冻结快照，查看时点图谱及缺项。</span>
-          </div>
-          <div class="batch-card__point">
-            <el-icon><Connection /></el-icon>
-            <span>已提交的表格评估可在任务和报告中回读。</span>
-          </div>
-          <div class="batch-actions">
-            <el-button type="primary" plain @click="router.push({ name: 'ResearchEvidence', query: { tab: 'table' } })">
-              打开冻结快照
-            </el-button>
-            <el-button @click="router.push({ name: 'TaskList' })">打开评估任务</el-button>
-          </div>
         </div>
       </DataCard>
     </div>
@@ -84,12 +75,9 @@
       </template>
 
       <el-skeleton v-if="loading" :rows="4" animated />
-      <EmptyState
-        v-else-if="recentTasks.length === 0"
-        title="还没有研究任务"
-        description="提交受控研究评估后，可在这里查看当日进度。"
-        :icon="Cpu"
-      />
+      <p v-else-if="!recentTasks.length" class="compact-state">
+        {{ summary ? '今日暂无受控评估任务。' : '评估任务状态暂不可用，请重试。' }}
+      </p>
       <el-table v-else :data="recentTasks" class="task-table" row-key="taskId">
         <el-table-column label="任务" width="90">
           <template #default="{ row }">#{{ row.taskId }}</template>
@@ -125,10 +113,9 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Checked, Connection, Cpu, Files, Refresh } from '@element-plus/icons-vue'
+import { Refresh } from '@element-plus/icons-vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import DataCard from '@/components/common/DataCard.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import ValidationWorkflowTodos from '@/components/assessment/ValidationWorkflowTodos.vue'
 import { listImportJobs } from '@/api/imports.js'
@@ -300,12 +287,20 @@ onMounted(load)
   color: var(--soft);
 }
 
-.grid {
+.research-entry {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr);
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr));
+  gap: 8px;
 }
+.research-entry a {
+  display: grid; gap: 4px; align-content: center; min-height: 62px;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-sm);
+  color: var(--brand-700); background: var(--bg-soft);
+}
+.research-entry a:hover { border-color: var(--brand-600); }
+.research-entry a:focus-visible { outline: 2px solid var(--brand-700); outline-offset: 2px; }
+.research-entry span { color: var(--ink-700); font-size: .8rem; }
+.compact-state { padding: 10px 24px 16px; margin: 0; color: var(--ink-700); }
 
 .qc-list {
   display: flex;
@@ -354,59 +349,8 @@ onMounted(load)
   white-space: nowrap;
 }
 
-.batch-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.batch-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.batch-actions :deep(.el-button + .el-button) {
-  margin-left: 0;
-}
-
-.batch-card__point {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--muted);
-}
-
-.batch-card__point .el-icon {
-  margin-top: 3px;
-  color: var(--brand-600);
-}
-
-.batch-card__point code {
-  font-family: var(--font-display);
-  font-size: 11px;
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: var(--brand-50);
-  color: var(--brand-700);
-}
-
-.batch-card__hint {
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.6;
-  color: var(--soft);
-}
-
 .task-table {
   width: 100%;
 }
 
-@media (max-width: 960px) {
-  .grid {
-    grid-template-columns: 1fr;
-  }
-}
 </style>

@@ -6,6 +6,9 @@
         <p class="hcard__value" :class="{ 'is-empty': !appointment }" aria-live="polite">
           {{ followUpText }}
         </p>
+        <p v-if="followUpState === 'ready' && followUp?.bound === false" class="hcard__note">
+          请联系医院核对档案。绑定后，这里会显示复诊安排。
+        </p>
         <p v-if="appointment?.purpose" class="hcard__note">
           <strong>复诊事项</strong> {{ appointment.purpose }}
         </p>
@@ -53,6 +56,26 @@
         </el-button>
       </section>
 
+      <section class="hcard hcard--research" aria-labelledby="research-title">
+        <div class="hcard__heading">
+          <h2 id="research-title" class="hcard__label">医生说明</h2>
+          <span class="research-use">研究资料，仅供参考</span>
+        </div>
+        <div v-if="research?.publishedMessage" class="patient-message">
+          <h3>医生给您的说明</h3>
+          <p>{{ research.publishedMessage }}</p>
+          <p v-if="research.publishedAt" class="hcard__note">发布于 {{ formatDateTime(research.publishedAt) }}</p>
+        </div>
+        <p v-else class="hcard__status" aria-live="polite">{{ researchText }}</p>
+        <el-button v-if="researchState === 'degraded'" class="hcard__retry" @click="loadResearch">重新加载</el-button>
+        <p v-if="research?.subjectCode" class="hcard__note">
+          当前查看的档案 {{ research.alias || research.subjectCode }}（{{ research.subjectCode }}）
+        </p>
+      </section>
+
+    </div>
+
+    <div class="patient-grid patient-grid--support">
       <section class="hcard" aria-labelledby="doctor-title">
         <h2 id="doctor-title" class="hcard__label">联系医院</h2>
         <p v-if="doctorState === 'loading'" class="hcard__note" role="status">正在读取联系方式…</p>
@@ -72,36 +95,19 @@
           <p v-else class="hcard__note">这里暂未提供联系电话。请查看医院的复诊通知或联系原就诊科室。</p>
         </template>
       </section>
+      <section class="hcard hcard--memo-entry" aria-labelledby="memo-entry-title">
+        <h2 id="memo-entry-title" class="hcard__label">我的备忘</h2>
+        <p v-if="memoState === 'loading'" class="hcard__note" role="status">正在读取备忘…</p>
+        <template v-else-if="memoState === 'ready'">
+          <p v-if="memoCount === 0" class="hcard__note">还没有备忘。点下面的按钮记下想记住的事。</p>
+          <p v-else class="hcard__note">已有 {{ memoCount }} 条备忘。可以生成卡片像翻单词卡一样复习。</p>
+        </template>
+        <div class="memo-entry-actions">
+          <el-button type="primary" size="large" @click="$router.push('/patient/memos')">进入我的备忘</el-button>
+        </div>
+      </section>
+
     </div>
-
-    <section class="hcard hcard--memo-entry" aria-labelledby="memo-entry-title">
-      <h2 id="memo-entry-title" class="hcard__label">我的备忘</h2>
-      <p v-if="memoState === 'loading'" class="hcard__note" role="status">正在读取备忘…</p>
-      <template v-else-if="memoState === 'ready'">
-        <p v-if="memoCount === 0" class="hcard__note">还没有备忘。点下面的按钮记下想记住的事。</p>
-        <p v-else class="hcard__note">已有 {{ memoCount }} 条备忘。可以生成卡片像翻单词卡一样复习。</p>
-      </template>
-      <div class="memo-entry-actions">
-        <el-button type="primary" size="large" @click="$router.push('/patient/memos')">进入我的备忘</el-button>
-      </div>
-    </section>
-
-    <section class="hcard hcard--research" aria-labelledby="research-title">
-      <div class="hcard__heading">
-        <h2 id="research-title" class="hcard__label">医生说明</h2>
-        <span class="research-use">研究资料，仅供参考</span>
-      </div>
-      <div v-if="research?.publishedMessage" class="patient-message">
-        <h3>医生给您的说明</h3>
-        <p>{{ research.publishedMessage }}</p>
-        <p v-if="research.publishedAt" class="hcard__note">发布于 {{ formatDateTime(research.publishedAt) }}</p>
-      </div>
-      <p v-else class="hcard__status" aria-live="polite">{{ researchText }}</p>
-      <el-button v-if="researchState === 'degraded'" class="hcard__retry" @click="loadResearch">重新加载</el-button>
-      <p v-if="research?.subjectCode" class="hcard__note">
-        当前查看的档案 {{ research.alias || research.subjectCode }}（{{ research.subjectCode }}）
-      </p>
-    </section>
 
     <section class="hcard hcard--services" aria-labelledby="services-title">
       <h2 id="services-title" class="hcard__label">更多服务</h2>
@@ -123,6 +129,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { Printer } from '@element-plus/icons-vue'
 import { getMyDoctor, getMyFollowUp, getResearchSummary, respondToFollowUp, getMyMemos } from '@/api/patients.js'
+import { noPatientArchive, noUpcomingVisit, visitUnavailable } from '@/utils/patientFollowUpStatus.js'
 import { formatDateTime } from '@/utils/datetime.js'
 
 const doctor = ref(null)
@@ -193,17 +200,18 @@ async function sendResponse(action) {
 
 const followUpText = computed(() => {
   if (followUpState.value === 'loading') return '正在读取复诊安排…'
-  if (followUpState.value === 'degraded') return '暂时无法读取复诊安排'
+  if (followUpState.value === 'degraded') return visitUnavailable
+  if (followUp.value?.bound === false) return noPatientArchive
   if (appointment.value?.scheduledAt) {
     return formatDateTime(appointment.value.scheduledAt, { weekday: 'long' })
   }
-  return '目前没有已安排的复诊'
+  return noUpcomingVisit
 })
 
 const researchText = computed(() => {
   if (researchState.value === 'loading') return '正在读取医生说明…'
   if (researchState.value === 'degraded') return '暂时无法读取医生说明，请稍后重试。'
-  if (!research.value?.subjectCode) return '您的账号还未关联个人档案。需要查看时，请联系医院核对。'
+  if (!research.value?.subjectCode) return '绑定健康档案后，可在这里查看医生发布的说明。'
   if (research.value.state === 'NO_TASK') return '目前还没有研究评估结论。'
   return '医生正在复核，暂无结论。'
 })
@@ -271,13 +279,16 @@ onMounted(() => {
 
 @media (min-width: 900px) {
   .patient-grid {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+  .patient-grid--support {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 .hcard {
   min-width: 0;
-  padding: 28px 24px;
+  padding: clamp(18px, 4vw, 28px);
   overflow-wrap: anywhere;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -285,31 +296,14 @@ onMounted(() => {
   box-shadow: var(--shadow-card);
 }
 
-.hcard--visit {
-  background: linear-gradient(150deg, #ffffff 0%, #f0f9ff 100%);
-  border-color: rgba(10, 115, 173, 0.22);
-}
-
-.hcard--research {
-  background: linear-gradient(150deg, #ffffff 0%, #fffbeb 100%);
-  border-color: rgba(180, 120, 20, 0.22);
-}
-
-.hcard--memo-entry {
-  background: linear-gradient(150deg, #ffffff 0%, #f0fdf4 100%);
-  border-color: rgba(16, 185, 129, 0.22);
-}
+.hcard--visit { border-color: var(--line-strong); background: var(--bg-soft); }
+.hcard--research { border-top: 3px solid var(--brand-600); }
 
 .memo-entry-actions {
   margin-top: 16px;
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
-}
-
-.hcard--services {
-  background: linear-gradient(150deg, #ffffff 0%, #f5f3ff 100%);
-  border-color: rgba(109, 40, 217, 0.22);
 }
 
 .service-actions {

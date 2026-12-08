@@ -11,8 +11,9 @@
 
       <div class="patient__actions">
         <NotificationBell />
-        <el-button class="patient__logout" size="large" text @click="onLogout">
-          退出登录
+        <el-button class="patient__logout" size="large" text aria-label="退出登录" @click="onLogout">
+          <span class="patient__logout-full">退出登录</span>
+          <span class="patient__logout-short" aria-hidden="true">退出</span>
         </el-button>
       </div>
     </header>
@@ -116,6 +117,8 @@ async function onLogout() {
   color: var(--muted);
 }
 
+.patient__logout-short { display: none; }
+
 .patient__main {
   flex: 1;
   width: 100%;
@@ -130,5 +133,16 @@ async function onLogout() {
   font-size: 14px;
   line-height: 1.8;
   color: var(--soft);
+}
+@media (max-width: 480px) {
+  .patient__bar { gap: 8px; padding: 9px 14px; }
+  .patient__brand { gap: 9px; }
+  .patient__brand strong { white-space: nowrap; font-size: 1.1rem; }
+  .patient__mark { width: 34px; height: 34px; flex-basis: 34px; border-radius: 9px; font-size: .76rem; }
+  .patient__actions { gap: 3px; }
+  .patient__logout { padding-inline: 8px; min-width: 44px; }
+  .patient__logout-full { display: none; }
+  .patient__logout-short { display: inline; }
+  .patient__main { padding-top: 15px; }
 }
 </style>

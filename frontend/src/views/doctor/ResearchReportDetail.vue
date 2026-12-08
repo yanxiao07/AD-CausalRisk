@@ -37,76 +37,112 @@
     </DataCard>
 
     <template v-else-if="task">
-      <DataCard padding="lg">
+      <DataCard padding="none" class="report-sheet" :class="{ 'report-sheet--doctor': isDoctor }">
         <div class="report-head">
           <div>
-            <h2 class="report-title">
-              {{ subjectText }}
-              <StatusTag :type="task.status" />
-            </h2>
-            <p v-if="task.status === 'COMPLETED'" class="report-review">
+            <h2 class="report-title">{{ subjectText }}</h2>
+            <p v-if="!isDoctor && task.status === 'COMPLETED'" class="report-review">
               复核状态：{{ reviewLabel }}
               <template v-if="task.reviewComment"> · {{ task.reviewComment }}</template>
             </p>
           </div>
+          <StatusTag :type="task.status" />
+          <el-button v-if="!isDoctor" type="primary" plain @click="goSubject">打开档案</el-button>
+        </div>
+
+        <div class="report-content">
+          <div class="report-body" :class="{ 'report-body--doctor': isDoctor }">
+            <section v-if="task.status === 'COMPLETED'" class="report-overview" aria-labelledby="report-result-title">
+              <h3 id="report-result-title">评估结果</h3>
+              <p v-if="isDoctor" class="report-window">{{ windowMonths }} 个月预测窗口</p>
+              <div class="report-metrics">
+                <div class="report-stat report-stat--lead">
+                  <span>阿尔茨海默病累计发生概率</span>
+                  <strong>{{ cif(prediction.adCif24m) }}</strong>
+                </div>
+                <div class="report-stat">
+                  <span>其他痴呆累计发生概率</span>
+                  <strong>{{ cif(prediction.otherDementiaCif24m) }}</strong>
+                </div>
+                <div v-if="!isDoctor" class="report-stat">
+                  <span>预测窗口 · 数据范围</span>
+                  <strong>{{ windowMonths }} 个月</strong>
+                  <span>{{ scopeLabel }}</span>
+                </div>
+              </div>
+            </section>
+
+            <section v-if="isDoctor" class="report-basis" aria-labelledby="report-basis-title">
+              <h3 id="report-basis-title">评估依据</h3>
+              <dl class="basis-list">
+                <div><dt>索引访视</dt><dd>{{ result.indexDate || '未提供访视日期' }}</dd></div>
+                <div><dt>资料范围</dt><dd>{{ scopeLabel }}</dd></div>
+                <div><dt>资料完整性</dt><dd>{{ inputSummary }}</dd></div>
+              </dl>
+              <details class="report-evidence">
+                <summary>查看来源与版本</summary>
+                <dl class="basis-list">
+                  <div><dt>资料版本</dt><dd>{{ result.dataVersion || '未返回' }}</dd></div>
+                  <div><dt>来源核证</dt><dd>{{ result.sourceAuthenticityCertified === true ? '已核证' : '本次结果未提供来源核证' }}</dd></div>
+                </dl>
+              </details>
+            </section>
+          </div>
+
+          <el-alert
+            v-if="clinicalOnly && task.status === 'COMPLETED'"
+            class="report-alert"
+            type="warning"
+            :closable="false"
+            show-icon
+            title="评估结果仅供研究参考"
+            description="请结合已有访视资料进行研究复核。模型估计仅对应报告所列的资料和时间窗。"
+          />
+
+          <el-alert
+            v-if="task.status !== 'COMPLETED'"
+            class="report-alert"
+            :type="task.status === 'BLOCKED' ? 'warning' : 'error'"
+            :closable="false"
+            show-icon
+            :title="statusTitle"
+            :description="isDoctor ? statusDescription : task.errorCode || statusDescription"
+          />
+          <p v-if="!isDoctor && task.status !== 'COMPLETED'" class="section-note">资料类型 · {{ scopeLabel }}</p>
+          <el-table v-if="admissionIssues.length" :data="admissionIssues" size="small">
+            <el-table-column label="资料">
+              <template #default="{ row }">{{ featureLabel(row.feature) }}</template>
+            </el-table-column>
+            <el-table-column label="资料问题">
+              <template #default="{ row }">{{ issueLabel(row.code) }}</template>
+            </el-table-column>
+            <el-table-column label="级别">
+              <template #default="{ row }">{{ row.severity === 'BLOCK' ? '阻断' : '提示' }}</template>
+            </el-table-column>
+          </el-table>
+          <ResearchAdmissionGuidance v-if="task.status === 'BLOCKED' && task.dataScope === CONTROLLED_RESEARCH"
+            :issues="admissionIssues" />
+        </div>
+
+        <section v-if="isDoctor" class="report-review-footer" aria-labelledby="report-review-title">
+          <div>
+            <div class="report-review-heading">
+              <h3 id="report-review-title">复核与处理</h3>
+              <StatusTag v-if="task.status === 'COMPLETED' && task.reviewStatus"
+                :type="task.reviewStatus" :label="reviewLabel" :tone="reviewTone" />
+            </div>
+            <p>{{ doctorNextStep }}</p>
+            <p v-if="task.reviewComment" class="report-review-comment">复核意见：{{ task.reviewComment }}</p>
+          </div>
           <div class="report-actions">
-            <el-button type="primary" plain @click="goSubject">打开档案</el-button>
+            <el-button plain @click="goSubject">打开档案</el-button>
             <el-button v-if="canArrangeFollowUp" @click="followUpOpen = true">安排复诊</el-button>
-            <el-button v-if="isDoctor && task.status === 'COMPLETED' && task.reviewStatus === 'PENDING'"
-              type="primary" @click="router.push({path:'/reviews', query:{taskId:task.taskId,dataScope:task.dataScope || result.dataScope}})">
+            <el-button v-if="task.status === 'COMPLETED' && task.reviewStatus === 'PENDING'"
+              type="primary" @click="router.push({ path: '/reviews', query: { taskId: task.taskId, dataScope: task.dataScope || result.dataScope } })">
               去复核
             </el-button>
           </div>
-        </div>
-
-        <dl v-if="isDoctor" class="care-summary">
-          <div><dt>评估访视日期</dt><dd>{{ result.indexDate || '缺少访视日期' }}</dd></div>
-          <div>
-            <dt>资料类型</dt>
-            <dd>{{ scopeLabel }}</dd>
-          </div>
-          <div><dt>资料版本</dt><dd>{{ result.dataVersion || '未返回' }}</dd></div>
-          <div><dt>来源核对</dt><dd>{{ result.sourceAuthenticityCertified === true ? '已核证' : '本次结果未提供来源核证' }}</dd></div>
-          <div><dt>量表完整性</dt><dd>{{ missingInputs.length ? `需核对 ${missingInputs.join('、')}` : result.admission ? '本次快照未报告缺项' : '暂无核验回执' }}</dd></div>
-          <div>
-            <dt>下一步</dt>
-            <dd>{{ doctorNextStep }}</dd>
-          </div>
-        </dl>
-
-        <el-alert
-          v-if="clinicalOnly && task.status === 'COMPLETED'"
-          class="report-alert"
-          type="warning"
-          :closable="false"
-          show-icon
-          title="评估结果仅供研究参考"
-          description="请结合已有访视资料进行研究复核。模型估计仅对应报告所列的资料和时间窗。"
-        />
-
-        <el-alert
-          v-if="task.status !== 'COMPLETED'"
-          class="report-alert"
-          :type="task.status === 'BLOCKED' ? 'warning' : 'error'"
-          :closable="false"
-          show-icon
-          :title="statusTitle"
-          :description="isDoctor ? statusDescription : task.errorCode || statusDescription"
-        />
-        <p v-if="!isDoctor && task.status !== 'COMPLETED'" class="section-note">资料类型 · {{ scopeLabel }}</p>
-        <el-table v-if="admissionIssues.length" :data="admissionIssues" size="small">
-          <el-table-column label="资料">
-            <template #default="{ row }">{{ featureLabel(row.feature) }}</template>
-          </el-table-column>
-          <el-table-column label="资料问题">
-            <template #default="{ row }">{{ issueLabel(row.code) }}</template>
-          </el-table-column>
-          <el-table-column label="级别">
-            <template #default="{ row }">{{ row.severity === 'BLOCK' ? '阻断' : '提示' }}</template>
-          </el-table-column>
-        </el-table>
-        <ResearchAdmissionGuidance v-if="task.status === 'BLOCKED' && task.dataScope === CONTROLLED_RESEARCH"
-          :issues="admissionIssues" />
+        </section>
       </DataCard>
 
       <DoctorSupplementPanel
@@ -116,30 +152,10 @@
 
       <PatientPublication v-if="canArrangeFollowUp && task.reviewStatus === 'CONFIRMED'" :task-id="task.taskId" :key="task.taskId" />
 
-      <DataCard v-if="task.status === 'COMPLETED'" padding="lg">
+      <DataCard v-if="task.status === 'COMPLETED' && contributions.length" padding="lg">
         <details :open="resultExpanded" class="report-evidence" @toggle="resultExpanded = $event.currentTarget.open">
           <summary>结果解读<span v-if="isDoctor"> · 研究模型详情</span></summary>
           <template v-if="resultExpanded">
-            <p class="section-note">下列百分比为模型对 {{ windowMonths }} 个月累计发生率的估计，仅供研究参考。</p>
-            <div class="report-grid" :class="{ 'report-grid--research': clinicalOnly }">
-              <div class="report-stat">
-                <span>阿尔茨海默病</span>
-                <strong>{{ cif(prediction.adCif24m) }}</strong>
-              </div>
-              <div class="report-stat">
-                <span>其他痴呆</span>
-                <strong>{{ cif(prediction.otherDementiaCif24m) }}</strong>
-              </div>
-              <div class="report-stat">
-                <span><TermHelp name="window" /></span>
-                <strong>{{ windowMonths }} 个月</strong>
-              </div>
-              <div class="report-stat">
-                <span>数据范围</span>
-                <strong>{{ scopeLabel }}</strong>
-              </div>
-            </div>
-            <template v-if="contributions.length">
               <h3 class="section-title">本次预测的<TermHelp name="attribution" label="分组贡献" /></h3>
               <ResearchAttributionGraph :contributions="contributions" />
               <el-table :data="contributions" size="small">
@@ -153,7 +169,6 @@
                   <template #default="{ row }">{{ signed(row.other) }}</template>
                 </el-table-column>
               </el-table>
-            </template>
           </template>
         </details>
       </DataCard>
@@ -242,6 +257,11 @@ const result = computed(() => task.value?.result || {})
 const admissionIssues = computed(() => task.value?.status === 'BLOCKED' ? result.value.admission?.issues || [] : [])
 const missingInputs = computed(() => Object.entries(result.value.admission?.missingFeatureCounts || {})
   .filter(([, count]) => count > 0).map(([key]) => featureLabel(key)))
+const inputSummary = computed(() => {
+  if (task.value?.status === 'BLOCKED') return '资料核验未通过'
+  if (missingInputs.value.length) return `需核对 ${missingInputs.value.join('、')}`
+  return result.value.admission ? '本次快照未报告缺项' : '暂无核验回执'
+})
 const model = computed(() => result.value.model || {})
 const prediction = computed(() => result.value.prediction || {})
 const clinicalOnly = computed(
@@ -263,18 +283,22 @@ const reviewLabel = computed(
     })[task.value?.reviewStatus] || '—'
 )
 
+const reviewTone = computed(
+  () => ({ PENDING: 'info', CONFIRMED: 'success', NEEDS_DATA: 'warning', REJECTED: 'danger' })[task.value?.reviewStatus] || 'neutral'
+)
+
 const doctorNextStep = computed(() => {
   if (task.value?.status === 'BLOCKED') {
-    return '请研究员核对下方资料问题与原始来源。需要复诊时，可先安排复诊。'
+    return '请研究员核对本次资料问题与原始来源。'
   }
   if (task.value?.status !== 'COMPLETED') {
-    return '请研究员核对评估任务状态。复诊安排可以继续处理。'
+    return '请研究员核对评估任务状态。'
   }
   return ({
     PENDING: '核对患者档案和本次评估依据，随后记录复核意见。',
     NEEDS_DATA: '按已记录的复核意见，与研究员确认需要补充的资料。',
-    CONFIRMED: '复核已记录。可以另行发布患者说明或安排复诊。',
-    REJECTED: '请查看复核意见。如有需要，可安排复诊。'
+    CONFIRMED: canArrangeFollowUp.value ? '复核已记录。可发布患者说明或安排复诊。' : '复核已记录。',
+    REJECTED: '请查看已记录的复核意见。'
   })[task.value.reviewStatus] || '请查看患者档案。'
 })
 
@@ -380,104 +404,163 @@ watch(() => route.params.taskId, load, { immediate: true })
   gap: 16px;
 }
 
+.report-sheet {
+  --report-inset: clamp(16px, 3vw, 30px);
+  box-shadow: var(--shadow-card);
+}
+
 .report-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 24px;
-}
-
-.report-actions {
-  display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 17px var(--report-inset);
+  border-bottom: 1px solid var(--line);
 }
 
-.report-actions .el-button {
-  margin: 0;
-}
-
-.care-summary {
-  display: grid;
-  gap: 12px;
-  margin: 16px 0;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  line-height: 1.6;
-}
-
-.care-summary dt {
-  font-weight: 700;
-}
-
-.care-summary dd {
-  margin: 0;
-}
-
-.report-evidence summary {
-  padding: 4px 0;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.report-eyebrow {
-  margin: 0 0 4px;
-  color: var(--ad-muted);
-  font-size: 12px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+.report-head > div {
+  flex: 1 1 180px;
+  min-width: 0;
 }
 
 .report-title {
-  display: flex;
-  align-items: center;
-  gap: 12px;
   margin: 0;
-  font-size: 22px;
-}
-
-.report-note {
-  max-width: 760px;
-  margin: 8px 0 0;
-  color: var(--ad-muted);
-  line-height: 1.7;
-}
-
-.report-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 20px;
-}
-
-.report-stat {
-  padding: 16px;
-  border: 1px solid var(--ad-border);
-  border-radius: 14px;
-  background: var(--ad-surface);
-}
-
-.report-stat span {
-  display: block;
-  color: var(--ad-muted);
-  font-size: 12px;
-}
-
-.report-stat strong {
-  display: block;
-  margin-top: 8px;
-  font-size: 24px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.25;
+  font-size: clamp(1.15rem, 2vw, 1.4rem);
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
-.report-grid--research .report-stat strong {
-  color: var(--ad-muted);
-  font-size: 16px;
-  font-weight: 500;
+.report-review {
+  margin: 4px 0 0;
+  color: var(--ink-700);
+  font-size: .85rem;
+  overflow-wrap: anywhere;
 }
+
+.report-content { padding: 0 var(--report-inset) 18px; }
+.report-body { display: grid; min-width: 0; }
+.report-body--doctor { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+
+.report-overview,
+.report-basis { min-width: 0; padding-block: 17px 6px; }
+
+.report-overview h3,
+.report-basis h3,
+.report-review-heading h3 { margin: 0; font-size: 1.03rem; }
+
+.report-window {
+  margin: 4px 0 0;
+  color: var(--ink-700);
+  font-size: .85rem;
+}
+
+.report-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 10px 18px;
+  margin-top: 13px;
+}
+
+.report-sheet--doctor .report-metrics { grid-template-columns: minmax(0, 1fr); }
+
+.report-stat {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.report-stat span { color: var(--ink-700); font-size: .85rem; }
+.report-stat strong {
+  font-family: var(--font-display);
+  font-size: 1.28rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.16;
+  overflow-wrap: anywhere;
+}
+
+.report-sheet--doctor .report-stat--lead {
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  min-height: 112px;
+  padding: 13px 16px;
+  border: 0;
+  border-left: 3px solid var(--brand-600);
+  border-radius: 0 6px 6px 0;
+  background: var(--brand-50);
+}
+
+.report-sheet--doctor .report-stat--lead strong {
+  color: var(--brand-700);
+  font-size: clamp(2.2rem, 4vw, 3.3rem);
+  letter-spacing: -.035em;
+}
+
+.report-sheet--doctor .report-basis:not(:first-child) {
+  margin-left: clamp(15px, 3vw, 28px);
+  padding-left: clamp(15px, 3vw, 28px);
+  border-left: 1px solid var(--line);
+}
+
+.basis-list {
+  display: grid;
+  gap: 0;
+  margin: 7px 0;
+}
+
+.basis-list div {
+  display: grid;
+  grid-template-columns: minmax(75px, .62fr) minmax(0, 1fr);
+  gap: 6px 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.basis-list dt { color: var(--ink-700); font-size: .84rem; }
+.basis-list dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: .87rem;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-evidence summary {
+  width: fit-content;
+  padding: 7px 0;
+  color: var(--brand-700);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.report-evidence summary:focus-visible {
+  outline: 2px solid var(--brand-700);
+  outline-offset: 3px;
+}
+
+.report-review-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  padding: 14px var(--report-inset);
+  border-top: 1px solid var(--line);
+  background: var(--bg-soft);
+}
+
+.report-review-footer > div:first-child { flex: 1 1 280px; min-width: 0; }
+.report-review-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.report-review-footer p { margin: 6px 0 0; color: var(--ink-700); font-size: .84rem; }
+.report-review-comment { overflow-wrap: anywhere; }
+.report-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.report-actions .el-button { margin: 0; }
 
 .report-alert {
   margin-top: 16px;
@@ -512,13 +595,13 @@ watch(() => route.params.taskId, load, { immediate: true })
   line-height: 1.6;
 }
 
-@media (max-width: 900px) {
-  .report-head {
-    flex-direction: column;
-  }
-
-  .report-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 740px) {
+  .report-body--doctor { grid-template-columns: minmax(0, 1fr); }
+  .report-sheet--doctor .report-basis:not(:first-child) {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
   }
 }
 </style>

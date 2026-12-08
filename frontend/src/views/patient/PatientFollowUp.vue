@@ -5,20 +5,20 @@
         <button class="back-link" type="button" @click="router.push('/patient')">← 返回首页</button>
       </div>
       <h1 id="followup-title" class="hcard__label">复诊自助</h1>
-      <p class="hcard__note">这里可以确认复诊、申请改期或取消，也可以把复诊加进手机日历。</p>
 
       <p v-if="loadState === 'loading'" class="hcard__note" role="status">正在读取复诊安排…</p>
       <div v-else-if="loadState === 'degraded'" class="hcard__note" role="alert">
-        暂时无法读取复诊安排。
+        {{ visitUnavailable }}。
         <el-button text class="hcard__retry" @click="load">重新读取</el-button>
       </div>
 
       <template v-else-if="!bound">
-        <p class="hcard__note">您的账号还没有绑定健康档案。绑定后这里会显示复诊安排，如需绑定请联系医院。</p>
+        <p class="hcard__value is-empty">{{ noPatientArchive }}</p>
+        <p class="hcard__note">请联系医院核对档案。绑定后，这里会显示复诊安排。</p>
       </template>
 
       <template v-else>
-        <p v-if="!appointment" class="hcard__value is-empty">目前没有已安排的复诊</p>
+        <p v-if="!appointment" class="hcard__value is-empty">{{ noUpcomingVisit }}</p>
         <template v-else>
           <p class="hcard__value" aria-live="polite">
             {{ formatDateTime(appointment.scheduledAt, { weekday: 'long' }) }}
@@ -89,6 +89,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { cancelFollowUp, getMyFollowUp, respondToFollowUp } from '@/api/patients.js'
+import { noPatientArchive, noUpcomingVisit, visitUnavailable } from '@/utils/patientFollowUpStatus.js'
 import { formatDateTime, parseInstant } from '@/utils/datetime.js'
 
 const router = useRouter()

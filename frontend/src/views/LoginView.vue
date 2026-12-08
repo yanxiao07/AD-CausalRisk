@@ -37,6 +37,7 @@
         </span>
       </div>
       <div class="top-tools">
+        <RouterLink class="evidence-entry" :to="{ name: 'EvidenceReplay' }">体验案例 <span aria-hidden="true">↗</span></RouterLink>
         <button class="help" type="button" id="help-link" aria-label="需要帮助" title="需要帮助" @click="openHelp">
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <circle cx="8" cy="8" r="6.4" stroke="currentColor" stroke-width="1.1" />
@@ -186,6 +187,32 @@
   </dialog>
   </div>
 </template>
+
+<style scoped>
+.evidence-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 38px;
+  padding: .35rem .8rem;
+  border: 1px solid #9fc3d6;
+  border-radius: .55rem;
+  color: #155577;
+  background: #f7fcff;
+  font-size: .83rem;
+  font-weight: 650;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background-color .18s ease, border-color .18s ease;
+}
+.evidence-entry:hover, .evidence-entry:focus-visible { background: #e2f2fa; }
+.evidence-entry span { display: inline-block; transition: transform .2s cubic-bezier(.2,.7,.3,1); }
+.evidence-entry:hover span { transform: translate(2px, -2px); }
+@media (prefers-reduced-motion: reduce) {
+  .evidence-entry, .evidence-entry span { transition: none; }
+  .evidence-entry:hover span { transform: none; }
+}
+</style>
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
