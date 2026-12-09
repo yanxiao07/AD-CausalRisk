@@ -127,7 +127,7 @@ const routes = [
     path: '/followups',
     name: 'FollowUpList',
     component: () => import('../views/doctor/FollowUpList.vue'),
-    meta: { title: '随访计划', layout: 'sidebar', roles: ['DOCTOR', 'RESEARCHER'] }
+    meta: { title: '随访计划', layout: 'sidebar', roles: ['DOCTOR'] }
   },
   {
     path: '/reviews',

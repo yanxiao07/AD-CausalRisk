@@ -423,6 +423,13 @@ const browser = await puppeteer.launch({
 })
 
 const cases = [
+  ['researcher-cannot-open-clinical-booking-tools', async (page) => {
+    await login(page, 'researcher')
+    await page.goto(`${BASE}/followups`, { waitUntil: 'domcontentloaded' })
+    await page.waitForFunction(() => location.pathname === '/401')
+    assert.ok((await bodyText(page)).includes('没有访问权限'))
+  }],
+
   ['replay-shareable-case-and-labeled-prediction', async (page) => {
     await page.goto(`${BASE}/evidence-replay?case=unknown-availability#case`)
     await page.waitForSelector('.case-result.is-blocked')

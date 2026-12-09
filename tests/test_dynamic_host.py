@@ -21,6 +21,7 @@ from research_runtime.research_table_protocol import CONTRACT, ResearchAgentErro
 RUN_ID = "run-dynamic-0123456789abcdef"
 DIRECTORY = Path(".tmp") / "dynamic-host-tests"
 RUNTIME_SHA = "e" * 64
+PUBLIC_REPLAY = Path(__file__).resolve().parents[1] / "frontend/src/data/constructedTimepointReplay.json"
 
 
 class StubAssessment:
@@ -50,6 +51,18 @@ def parts(run_id=RUN_ID):
 
 
 class DynamicHostTests(TestCase):
+    def assert_public_replay_matches(self, actual, saved):
+        if actual['status'] == 'COMPUTED_CONSTRUCTED':
+            # NumPy kernels can differ in their last digits across platforms.
+            for actual_values, saved_values in [(actual.pop('cif'), saved.pop('cif'))] + [
+                (actual['explanation'].pop(key), saved['explanation'].pop(key))
+                for key in ('attention', 'adAndOtherCifDeltaWithoutRoute')
+            ]:
+                self.assertEqual(len(actual_values), len(saved_values))
+                for result, reference in zip(actual_values, saved_values):
+                    self.assertAlmostEqual(result, reference, delta=1e-12)
+        self.assertEqual(actual, saved)
+
     def setUp(self):
         DIRECTORY.mkdir(parents=True, exist_ok=True)
         for entry in DIRECTORY.iterdir():
@@ -150,6 +163,11 @@ class DynamicHostTests(TestCase):
                 self.assertEqual(blocked['status'], 'BLOCKED')
                 self.assertIsNone(blocked['cif'])
                 self.assertIsNone(blocked['explanation'])
+                saved = json.loads(PUBLIC_REPLAY.read_text(encoding='utf-8'))
+                self.assertEqual(set(saved), {'before-index', 'unknown-availability'})
+                for case, actual in [('before-index', success), ('unknown-availability', blocked)]:
+                    with self.subTest(public_replay=case):
+                        self.assert_public_replay_matches(actual, saved[case])
                 for body, authorized, expected in [(binding, False, 401),
                         (dict(binding, subjectId=404), True, 409),
                         (dict(binding, contextSha256='0' * 64), True, 409),
