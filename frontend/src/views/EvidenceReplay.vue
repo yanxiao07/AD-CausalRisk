@@ -3,8 +3,8 @@
     <header class="replay-header">
       <RouterLink class="replay-brand" :to="{ name: 'Login' }">AD-CausalRisk</RouterLink>
       <nav aria-label="展示页导航">
-        <RouterLink :to="{ name: 'EvidenceReplay', hash: '#case' }">个案回放</RouterLink>
-        <RouterLink :to="{ name: 'EvidenceReplay', hash: '#handoff' }">角色协作</RouterLink>
+        <RouterLink :to="{ name: 'EvidenceReplay', query: route.query, hash: '#case' }">个案回放</RouterLink>
+        <RouterLink :to="{ name: 'EvidenceReplay', query: route.query, hash: '#handoff' }">角色协作</RouterLink>
       </nav>
       <RouterLink class="replay-login" :to="{ name: 'Login' }">进入工作台 <ArrowRight /></RouterLink>
     </header>
@@ -86,7 +86,7 @@
           <div class="card-heading"><h3>评估回执</h3><span class="result-state">{{ computedCase ? '已完成' : '已阻断' }}</span></div>
           <template v-if="computedCase">
             <div class="result-measure">
-              <span class="result-caption">24 个月 AD 累计发生概率</span>
+              <span class="result-caption">人工样例预测 · 24 个月 AD 累计发生概率</span>
               <strong class="result-number" data-testid="sample-cif">{{ probability(receipt.cif[0]) }}</strong>
               <span class="result-caption">其他痴呆 {{ probability(receipt.cif[1]) }}</span>
             </div>
@@ -133,7 +133,8 @@
           <article><DataAnalysis /><h3>研究员</h3><p>用获授权的冻结资料查看证据、验证并回读报告。</p></article>
           <article><Calendar /><h3>患者</h3><p>查看本人收到的说明，确认复诊、提出改期或管理授权。</p></article>
         </div>
-        <RouterLink class="history-link" :to="{ name: 'ResearchEvidence', query: { tab: 'catalog' } }">查看研究证据与模型版本 <ArrowRight /></RouterLink>
+        <RouterLink v-if="!user.isLoggedIn || user.hasRole(['RESEARCHER', 'ADMIN'])" class="history-link"
+          :to="{ name: 'ResearchEvidence', query: { tab: 'catalog' } }">查看研究证据与模型版本 <ArrowRight /></RouterLink>
       </section>
     </main>
     <footer class="replay-footer">
@@ -144,8 +145,9 @@
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, ref } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { ArrowRight, Calendar, DataAnalysis, Lock, UserFilled } from '@element-plus/icons-vue'
+import { useRoute, useRouter } from 'vue-router'
 import EvidenceRouteMap from '@/components/assessment/EvidenceRouteMap.vue'
 import cases from '@/data/constructedTimepointReplay.json'
 import { researchFeatureLabel } from '@/utils/researchResults.js'
@@ -159,9 +161,11 @@ const choices = [
   { key: 'unknown-availability', label: '可用时间未知' }
 ]
 const user = useUserStore()
+const route = useRoute()
+const router = useRouter()
 const brainPaused = ref(false)
 
-const activeCase = ref(choices[0].key)
+const activeCase = computed(() => choices.find(option => option.key === route.query.case)?.key ?? choices[0].key)
 const selectedFeature = ref('mri_left_hippocampus_volume')
 const focusDiagnostic = ref(false)
 const receipt = computed(() => cases[activeCase.value])
@@ -225,10 +229,13 @@ function toggleDiagnostic() {
 
 function changeCase(key) {
   if (activeCase.value === key) return
+  return router.push({ name: 'EvidenceReplay', query: { ...route.query, case: key }, hash: route.hash })
+}
+
+watch(activeCase, key => {
   focusDiagnostic.value = false
-  activeCase.value = key
   if (key === 'unknown-availability' && !receipt.value.issues.some(issue => issue.feature === selectedFeature.value)) {
     selectedFeature.value = receipt.value.issues[0].feature
   }
-}
+}, { immediate: true })
 </script>

@@ -113,6 +113,11 @@ export function getResearchReportTask(taskId) {
   return request.get(`/research/table-assessment-tasks/reports/${Number(taskId)}`, { silent: true })
 }
 
+export function getValidationIndexStatus(taskId) {
+  return request.get(`/research/table-assessment-tasks/reports/${Number(taskId)}/validation-index`,
+    { silent: true, timeout: 5000 })
+}
+
 /**
  * Fetches a report through the authenticated Java session instead of letting the browser
  * open the protected URL directly. The server re-authorizes every export and audits it.

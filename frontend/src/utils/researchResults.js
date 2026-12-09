@@ -62,3 +62,25 @@ export function modelContributions(task) {
 export function signedContribution(value) {
   return `${value >= 0 ? '+' : ''}${value.toFixed(6)}`
 }
+
+const referenceLabels = new Map([
+  ['SAVED_TABLE_MEDIAN', '模型保存的特征中位数'],
+  ['SAVED_TABLE_MEAN', '模型保存的特征均值']
+])
+
+export function modelExplanationReference(result) {
+  const { binding, explanation, predictionWindowMonths: months } = result
+  const label = referenceLabels.get(binding?.referencePolicy)
+  const sha256 = binding?.referenceSha256
+  const order = binding?.causeOrder
+  if (!label || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)
+    || !Array.isArray(order) || order.length !== 2 || order[0] !== 'AD' || order[1] !== 'OTHER_DEMENTIA'
+    || !Number.isInteger(months) || months <= 0 || binding.predictionWindowMonths !== months) return null
+
+  const rows = explanation?.referenceCif
+  if (!Array.isArray(rows) || rows.length !== 1 || !Array.isArray(rows[0]) || rows[0].length !== 2
+    || !rows[0].every(value => Number.isFinite(value) && value >= 0 && value <= 1)) return null
+  const [ad, other] = rows[0]
+  if (ad + other > 1 + 1e-12) return null
+  return { label, sha256, months, ad, other }
+}

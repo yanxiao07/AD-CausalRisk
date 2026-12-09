@@ -340,8 +340,8 @@ async function installMock(page, state) {
   })
 }
 
-async function login(page, role) {
-  await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' })
+async function login(page, role, { start = '/login', destination } = {}) {
+  await page.goto(`${BASE}${start}`, { waitUntil: 'domcontentloaded' })
   await page.waitForSelector(`.role-card[data-role="${role}"]`)
   await page.click(`.role-card[data-role="${role}"]`)
   await page.click('#username', { clickCount: 3 })
@@ -354,7 +354,8 @@ async function login(page, role) {
   const home = role === 'doctor' ? '/doctor'
     : role === 'admin' ? '/admin'
       : role === 'researcher' ? '/researcher' : '/patient'
-  await page.waitForFunction(target => location.pathname === target, {}, home)
+  await page.waitForFunction(target => location.pathname + location.search + location.hash === target,
+    {}, destination ?? home)
 }
 
 async function selectFirstOption(page, index) {
@@ -422,6 +423,51 @@ const browser = await puppeteer.launch({
 })
 
 const cases = [
+  ['replay-shareable-case-and-labeled-prediction', async (page) => {
+    await page.goto(`${BASE}/evidence-replay?case=unknown-availability#case`)
+    await page.waitForSelector('.case-result.is-blocked')
+    assert.equal(await page.$('[data-testid="sample-cif"]'), null)
+    await clickButtonByText(page, '.case-switch button', '索引前可用')
+    await page.waitForSelector('[data-testid="sample-cif"]')
+    assert.match(await page.$eval('.case-result', el => el.innerText), /人工样例预测/)
+    assert.equal(new URL(page.url()).searchParams.get('case'), 'before-index')
+    await page.goBack()
+    await page.waitForSelector('.case-result.is-blocked')
+  }],
+
+  ['replay-catalog-login-returns-to-requested-tab', async (page) => {
+    await page.goto(`${BASE}/evidence-replay#handoff`)
+    await page.waitForSelector('.history-link')
+    await page.click('.history-link')
+    await page.waitForFunction(() => location.pathname === '/login')
+    const loginUrl = new URL(page.url())
+    assert.equal(loginUrl.searchParams.get('redirect'), '/research?tab=catalog')
+    await login(page, 'researcher', { start: loginUrl.pathname + loginUrl.search, destination: '/research?tab=catalog' })
+    await page.waitForSelector('#tab-catalog[aria-selected="true"]')
+  }],
+
+  ['replay-catalog-login-respects-role', async (page) => {
+    await login(page, 'doctor', { start: '/research?tab=catalog' })
+    await page.goto(`${BASE}/evidence-replay#handoff`)
+    await page.waitForSelector('.replay-footer')
+    assert.equal(await page.$('.history-link'), null)
+  }],
+
+  ['replay-catalog-keeps-destination-after-peer-login', async (page, state) => {
+    await page.goto(`${BASE}/research?tab=catalog`, { waitUntil: 'domcontentloaded' })
+    await page.waitForSelector('#username')
+    const peer = await page.browserContext().newPage()
+    try {
+      await installMock(peer, state)
+      await login(peer, 'researcher')
+      await page.waitForSelector('#tab-catalog[aria-selected="true"]')
+      const destination = new URL(page.url())
+      assert.equal(destination.pathname + destination.search, '/research?tab=catalog')
+    } finally {
+      await peer.close()
+    }
+  }],
+
   ['D1-doctor-workbench-pending-and-risk-queues', async (page) => {
     await login(page, 'doctor')
     await page.waitForSelector('.queue-card')

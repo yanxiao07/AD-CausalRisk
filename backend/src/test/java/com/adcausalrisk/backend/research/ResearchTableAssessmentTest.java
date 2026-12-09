@@ -79,6 +79,7 @@ class ResearchTableAssessmentTest {
     @Autowired ResearchTableAssessmentService service;
     @Autowired com.adcausalrisk.backend.qualitycheck.QualityCheckService qualityChecks;
     @Autowired ResearchTaskRecovery recovery;
+    @Autowired ValidationPredictionIndex validationIndex;
     @Autowired ResearchTaskLease lease;
     @Autowired com.adcausalrisk.backend.config.SystemSettingService settings;
     @Autowired ResearchTableClient client;
@@ -91,6 +92,7 @@ class ResearchTableAssessmentTest {
         properties.add("research.table.base-url", () -> "http://127.0.0.1:" + SERVER.getAddress().getPort());
         properties.add("research.table.bearer-token", () -> TOKEN);
         properties.add("research.table.read-timeout", () -> "600ms");
+        properties.add("research.validation.index-recovery-interval-ms", () -> "86400000");
     }
 
     @AfterAll
@@ -1037,6 +1039,101 @@ class ResearchTableAssessmentTest {
         assertThat(history.size()).isEqualTo(1);
         assertThat(history.get(0).get("taskId")).isEqualTo(task.get("taskId"));
         assertThat(history.get(0).get("status").asText()).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    void failedIndexWriteDoesNotLoseReportAndRecoveryOnlyUsesSavedEvidence() throws Exception {
+        var request = fixture("request-seven");
+        var response = fixture("response-seven");
+        long snapshot = snapshot(request, response, "admin");
+        reply(request, response, 200, false);
+        var admin = actor("admin", "ADMIN");
+        var doctor = actor("doctor", "DOCTOR");
+        jdbc.execute("ALTER TABLE validation_case_prediction ADD CONSTRAINT absent_index_test "
+                + "CHECK (snapshot_id <> " + snapshot + ")");
+        long taskId;
+        try {
+            var task = body(submit(snapshot, "index-write-failed", admin)).path("data");
+            taskId = task.path("taskId").asLong();
+            assertThat(task.path("status").asText()).isEqualTo("COMPLETED");
+            mvc.perform(get(indexPath(taskId)).with(authentication(actor("patient", "PATIENT"))))
+                    .andExpect(status().isForbidden());
+            mvc.perform(get(indexPath(taskId)).with(authentication(doctor)))
+                    .andExpect(status().isForbidden());
+            grantDoctorReportAccess(snapshot);
+            assertIndexStatus(taskId, doctor, "PENDING");
+            mvc.perform(get(PATH + "/reports/" + taskId).with(authentication(doctor)))
+                    .andExpect(status().isOk());
+            assertThat(indexCount(snapshot)).isZero();
+        } finally {
+            jdbc.execute("ALTER TABLE validation_case_prediction DROP CONSTRAINT absent_index_test");
+        }
+
+        String saved = jdbc.queryForObject("SELECT result_json FROM research_table_task WHERE id=?", String.class, taskId);
+        Timestamp completed = Timestamp.from(Instant.parse("2026-10-11T06:00:00Z"));
+        jdbc.update("UPDATE research_table_task SET updated_at=? WHERE id=?", completed, taskId);
+        int hostCalls = REQUESTS.get();
+        validationIndex.recoverMissing();
+        validationIndex.recoverMissing();
+        assertIndexStatus(taskId, doctor, "INDEXED");
+        assertThat(indexCount(snapshot)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT created_at FROM validation_case_prediction WHERE snapshot_id=?",
+                Timestamp.class, snapshot)).isEqualTo(completed);
+        assertThat(jdbc.queryForObject("SELECT result_json FROM research_table_task WHERE id=?", String.class, taskId))
+                .isEqualTo(saved);
+        assertThat(REQUESTS.get()).isEqualTo(hostCalls);
+    }
+
+    @Test
+    void mismatchedSavedBindingOrIndexIsVisibleAndNotSilentlyRepaired() throws Exception {
+        var request = fixture("request-seven");
+        var response = fixture("response-seven");
+        var admin = actor("admin", "ADMIN");
+        var doctor = actor("doctor", "DOCTOR");
+        long snapshot = snapshot(request, response, "admin");
+        grantDoctorReportAccess(snapshot);
+        reply(request, response, 200, false);
+        var task = body(submit(snapshot, "index-mismatch", admin)).path("data");
+        long taskId = task.path("taskId").asLong();
+        assertIndexStatus(taskId, doctor, "INDEXED");
+        jdbc.update("UPDATE validation_case_prediction SET input_sha256=? WHERE snapshot_id=?", "a".repeat(64), snapshot);
+        assertIndexStatus(taskId, doctor, "REVIEW_REQUIRED");
+        validationIndex.recoverMissing();
+        assertThat(jdbc.queryForObject("SELECT input_sha256 FROM validation_case_prediction WHERE snapshot_id=?",
+                String.class, snapshot)).isEqualTo("a".repeat(64));
+
+        jdbc.update("DELETE FROM validation_case_prediction WHERE snapshot_id=?", snapshot);
+        ObjectNode changed = task.path("result").deepCopy();
+        ((ObjectNode) changed.path("binding")).put("inputSha256", "b".repeat(64));
+        jdbc.update("UPDATE research_table_task SET result_json=? WHERE id=?", changed.toString(), taskId);
+        assertIndexStatus(taskId, doctor, "REVIEW_REQUIRED");
+        validationIndex.recoverMissing();
+        assertThat(indexCount(snapshot)).isZero();
+    }
+
+    private void grantDoctorReportAccess(long snapshotId) {
+        jdbc.update("""
+                INSERT INTO subject_permission(subject_id,user_id,permission_type)
+                SELECT subject_id,?,'VIEW' FROM research_table_snapshot WHERE id=?
+                """, userId("doctor"), snapshotId);
+    }
+
+    private void assertIndexStatus(long taskId, UsernamePasswordAuthenticationToken actor,
+                                   String expected) throws Exception {
+        JsonNode envelope = body(mvc.perform(get(indexPath(taskId)).with(authentication(actor)))
+                .andExpect(status().isOk()));
+        assertThat(ContractSchemas.validateResponse(envelope,
+                PATH + "/reports/{id}/validation-index", "get", 200)).isEmpty();
+        assertThat(envelope.at("/data/status").asText()).isEqualTo(expected);
+    }
+
+    private static String indexPath(long taskId) {
+        return PATH + "/reports/" + taskId + "/validation-index";
+    }
+
+    private long indexCount(long snapshot) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM validation_case_prediction WHERE snapshot_id=?",
+                Long.class, snapshot);
     }
 
     @Test
