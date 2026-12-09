@@ -31,11 +31,11 @@
         <el-button
           type="primary"
           size="small"
-          :disabled="selectedTodo.length === 0"
+          :disabled="!pendingBatch && selectedTodo.length === 0"
           :loading="batchSubmitting"
           @click="openBatch"
         >
-          批量安排（{{ selectedTodo.length }}）
+          {{ pendingBatch ? '继续未确认批次' : `批量改期（${selectedTodo.length}）` }}
         </el-button>
       </div>
 
@@ -219,16 +219,17 @@
       </DataCard>
     </template>
 
-    <el-dialog v-model="batchDialogOpen" title="批量安排随访" width="560px">
+    <el-dialog v-model="batchDialogOpen" title="批量改期随访" width="min(560px, 94vw)"
+      :close-on-click-modal="!batchSubmitting" :close-on-press-escape="!batchSubmitting">
       <el-alert
         type="info"
         :closable="false"
         show-icon
-        title="仅对已逾期且状态为 PLANNED 的随访批量安排；单次最多 50 条。"
+        :title="pendingBatch ? '将使用原批次内容读取结果或继续未完成的安排。' : '仅可改期已逾期的待执行随访。原预约编号保留，单次最多 50 条。'"
         class="batch-alert"
       />
-      <p class="batch-count">已选 {{ selectedTodo.length }} 条逾期随访</p>
-      <el-form label-width="96px" class="batch-form">
+      <p class="batch-count">本批 {{ pendingBatch?.items.length ?? batchSelection.length }} 条随访</p>
+      <el-form v-if="!pendingBatch" label-width="96px" class="batch-form">
         <el-form-item label="计划时间" required>
           <el-date-picker
             v-model="batchForm.scheduledAt"
@@ -249,18 +250,20 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="batchDialogOpen = false">取消</el-button>
-        <el-button type="primary" :loading="batchSubmitting" @click="submitBatch">确认批量安排</el-button>
+        <el-button :disabled="batchSubmitting" @click="batchDialogOpen = false">关闭</el-button>
+        <el-button type="primary" :loading="batchSubmitting" @click="submitBatch">
+          {{ pendingBatch ? '回读或继续原批次' : '确认批量改期' }}
+        </el-button>
       </template>
     </el-dialog>
 
-    <el-dialog v-model="batchResultOpen" title="批量安排结果" width="640px">
+    <el-dialog v-model="batchResultOpen" title="批量改期结果" width="min(640px, 94vw)">
       <p class="batch-count">
         成功 {{ batchResult.success }} 条，失败 {{ batchResult.failed }} 条
         <el-tag v-if="batchResult.replayed" size="small" type="info">幂等重放</el-tag>
       </p>
       <el-table v-if="batchResult.failures.length" :data="batchResult.failures" size="small">
-        <el-table-column prop="subjectCode" label="档案" width="160" />
+        <el-table-column prop="followUpId" label="原预约编号" width="116" />
         <el-table-column prop="error" label="失败原因" />
       </el-table>
       <template #footer>
@@ -291,8 +294,10 @@ import FollowUpDialog from '@/components/followup/FollowUpDialog.vue'
 import { listSubjects } from '@/api/subjects.js'
 import { createFollowUpBatch, declineReschedule, listFollowUps, listFollowUpsPaged, updateFollowUp } from '@/api/followups.js'
 import { downloadCsv } from '@/utils/csv.js'
+import { useUserStore } from '@/stores/user.js'
 
 const route = useRoute()
+const user = useUserStore()
 const view = ref('BY_SUBJECT')
 
 const subjects = ref([])
@@ -347,7 +352,17 @@ const selectedTodo = ref([])
 const batchDialogOpen = ref(false)
 const batchSubmitting = ref(false)
 const batchResultOpen = ref(false)
-const batchKey = ref('')
+const batchSelection = ref([])
+const pendingKey = `adcr-follow-up-batch:${user.id}`
+const pendingBatch = ref(null)
+try {
+  const saved = JSON.parse(sessionStorage.getItem(pendingKey))
+  if (typeof saved?.key === 'string' && Array.isArray(saved.items) && saved.items.length) {
+    pendingBatch.value = saved
+  }
+} catch {
+  // A disabled or unreadable browser store does not affect the single follow-up flow.
+}
 const batchForm = reactive({
   scheduledAt: '',
   purpose: '认知量表复查',
@@ -361,35 +376,67 @@ function onSelectionChange(rows) {
 }
 
 function openBatch() {
-  batchKey.value = `fh-batch-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  batchSelection.value = selectedTodo.value.map(row => ({
+    subjectId: row.subjectId,
+    followUpId: row.id,
+    appointmentRevision: row.appointmentRevision
+  }))
   batchResultOpen.value = false
   batchDialogOpen.value = true
 }
 
 async function submitBatch() {
-  if (!batchForm.scheduledAt || !batchForm.purpose.trim()) {
-    ElMessage.warning('请填写计划时间和随访目的')
-    return
+  if (batchSubmitting.value) return
+  if (!pendingBatch.value) {
+    const date = new Date(batchForm.scheduledAt || NaN)
+    if (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now() || !batchForm.purpose.trim()) {
+      ElMessage.warning('请填写晚于当前时间的安排和随访目的')
+      return
+    }
+    if (batchSelection.value.length < 1 || batchSelection.value.length > 50) {
+      ElMessage.warning('请选择 1–50 条逾期随访')
+      return
+    }
+    const operation = {
+      key: `fh-batch-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`,
+      items: batchSelection.value.map(row => ({
+        ...row,
+        scheduledAt: date.toISOString(),
+        purpose: batchForm.purpose.trim(),
+        visitLocation: batchForm.visitLocation.trim() || null,
+        preparation: batchForm.preparation.trim() || null
+      }))
+    }
+    try {
+      sessionStorage.setItem(pendingKey, JSON.stringify(operation))
+      pendingBatch.value = operation
+    } catch {
+      ElMessage.error('无法在当前标签页保存批次，请重新打开页面后再试')
+      return
+    }
   }
-  if (selectedTodo.value.length === 0) return
+
   batchSubmitting.value = true
   try {
-    const scheduledAt = new Date(batchForm.scheduledAt).toISOString()
-    const items = selectedTodo.value.map((row) => ({
-      subjectId: row.subjectId,
-      scheduledAt,
-      purpose: batchForm.purpose.trim(),
-      visitLocation: batchForm.visitLocation.trim() || null,
-      preparation: batchForm.preparation.trim() || null
-    }))
-    const data = await createFollowUpBatch(items, batchKey.value)
-    const results = Array.isArray(data?.results) ? data.results : []
+    const { key, items } = pendingBatch.value
+    const data = await createFollowUpBatch(items, key)
+    if (!Array.isArray(data?.results) || data.results.length !== items.length) {
+      ElMessage.error('批次回执不完整，请回读原批次')
+      return
+    }
+    const results = data.results
     const failures = results
       .filter((item) => !item.success)
       .map((item) => ({
-        subjectCode: selectedTodo.value[item.index]?.subjectCode || `#${item.subjectId}`,
+        followUpId: item.followUpId ?? items[item.index]?.followUpId,
         error: item.error || '安排失败'
       }))
+    try {
+      sessionStorage.removeItem(pendingKey)
+    } catch {
+      // If storage becomes unavailable, another read of the same key remains idempotent.
+    }
+    pendingBatch.value = null
     batchResult.success = results.filter((item) => item.success).length
     batchResult.failed = failures.length
     batchResult.replayed = Boolean(data?.replayed)
@@ -398,7 +445,7 @@ async function submitBatch() {
     batchResultOpen.value = true
     await loadAll(todoPage.value)
   } catch {
-    // request.js 已提示错误；保留当前选择便于修正后重试
+    // Keep the original request for an explicit retry after an uncertain response.
   } finally {
     batchSubmitting.value = false
   }

@@ -4,7 +4,7 @@
 
 下表记录截至 V53的普通档案、隔离预测、验证报告及患者备忘/授权等业务。角色操作见[用户指南](User_Guide.md)，启动和验证方式见 [项目 README](../README.md)、[前端 README](../frontend/README.md) 和[后端验收](Backend_Requirements_Acceptance.md)。
 
-接口以 [Java OpenAPI](../contracts/java-business.target.openapi.json) 的 **183 个操作**为准。普通档案单独保存评估申请。既有研究数据的执行使用表格研究通道，旧规则提交只供已有幂等任务回读。
+接口以 [Java OpenAPI](../contracts/java-business.target.openapi.json) 的 **184 个操作**为准。普通档案单独保存评估申请。既有研究数据的执行使用表格研究通道，旧规则提交只供已有幂等任务回读。完成的研究报告可以查看预测索引状态。
 
 ## 已实现的业务链路
 

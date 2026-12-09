@@ -9451,6 +9451,50 @@
         }
       }
     },
+    "/api/research/table-assessment-tasks/reports/{id}/validation-index": {
+      "get": {
+        "operationId": "getResearchReportValidationIndex",
+        "summary": "读取评估报告的验证索引状态（与报告使用同一档案权限）",
+        "x-implementation-state": "IMPLEMENTED_TRAINED_MODEL_DEMO",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "minimum": 1, "format": "int64" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "验证索引状态。索引存在不代表病例符合验证队列纳入条件。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/Envelope" },
+                    {
+                      "properties": {
+                        "data": {
+                          "type": "object",
+                          "required": ["status"],
+                          "additionalProperties": false,
+                          "properties": {
+                            "status": { "enum": ["INDEXED", "PENDING", "REVIEW_REQUIRED", "NOT_APPLICABLE"] }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": { "description": "报告编号无效" },
+          "401": { "description": "未登录" },
+          "403": { "description": "报告权限不足" }
+        }
+      }
+    },
     "/api/research/evidence": {
       "get": {
         "summary": "已封存研究证据与受控候选模型路径定位（不加载权重）",
@@ -17212,8 +17256,17 @@
         "tags": [
           "follow-up"
         ],
-        "summary": "Create up to 50 follow-up plans idempotently",
+        "summary": "Reschedule up to 50 overdue appointments or create legacy follow-ups",
+        "description": "Send the original followUpId and appointmentRevision to reschedule an overdue PLANNED appointment. An item without either field uses the legacy creation flow. Resend the same body with the same key to read the saved receipt or continue from the first uncommitted item.",
         "operationId": "createFollowUpBatch",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "maxLength": 100 }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -17230,6 +17283,12 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "409": {
+            "description": "The key belongs to a different request or a legacy batch cannot be resumed safely."
+          },
+          "500": {
+            "description": "A batch item or its receipt could not be committed. Resend the original request with the same key to continue."
           }
         },
         "requestBody": {
@@ -17238,7 +17297,33 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "additionalProperties": true
+                "additionalProperties": false,
+                "required": ["items"],
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["subjectId", "scheduledAt", "purpose"],
+                      "dependentRequired": {
+                        "followUpId": ["appointmentRevision"],
+                        "appointmentRevision": ["followUpId"]
+                      },
+                      "properties": {
+                        "subjectId": { "type": "integer", "minimum": 1 },
+                        "followUpId": { "type": "integer", "minimum": 1 },
+                        "appointmentRevision": { "type": "integer", "minimum": 0 },
+                        "scheduledAt": { "type": "string", "format": "date-time" },
+                        "purpose": { "type": "string", "minLength": 1, "maxLength": 1000 },
+                        "visitLocation": { "type": ["string", "null"], "maxLength": 255 },
+                        "preparation": { "type": ["string", "null"], "maxLength": 1000 }
+                      }
+                    }
+                  }
+                }
               }
             }
           }

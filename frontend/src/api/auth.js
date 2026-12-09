@@ -126,11 +126,9 @@ export async function login(username, password, expectedRoleKey) {
   return data
 }
 
-/** GET /api/me —— 刷新页面后用它确认会话仍然有效。 */
-export async function fetchCurrentUser() {
-  const data = await request.get('/me')
-  useUserStore().setUser(data)
-  return data
+/** Read the current session silently so callers can distinguish expiry from transport failure. */
+export function fetchCurrentUser() {
+  return request.get('/me', { skipAuthHandling: true, silent: true, timeout: 5000 })
 }
 
 /** GET /api/me/profile —— 当前账号可维护的个人资料。 */

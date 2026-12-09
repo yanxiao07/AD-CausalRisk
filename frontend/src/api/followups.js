@@ -71,7 +71,7 @@ export function declineReschedule(followUpId, appointmentRevision) {
 
 /**
  * POST /api/follow-ups/batch
- * 最多 50 条，Idempotency-Key 由医生端生成；返回逐条成功/失败结果。
+ * 最多 50 条，改期项携带原预约编号和修订号。同一批次沿用原请求和幂等键。
  */
 export function createFollowUpBatch(items, idempotencyKey) {
   return request.post('/follow-ups/batch', { items }, {

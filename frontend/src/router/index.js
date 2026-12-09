@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useUserStore } from '../stores/user.js'
+import { loginDestination } from '../utils/loginDestination.js'
 
 /**
  * 路由表约定：
@@ -234,8 +235,14 @@ const router = createRouter({
   history: createWebHistory(),
   routes,
   // 浏览器后退时恢复原来的滚动位置；普通跳转回到顶部
-  scrollBehavior: (to, from, savedPosition) => savedPosition ||
-    (to.name === 'EvidenceReplay' && ['#case', '#handoff'].includes(to.hash) ? { el: to.hash } : { top: 0 })
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) return savedPosition
+    if (to.name === 'EvidenceReplay') {
+      if (from.name === to.name && from.hash === to.hash) return false
+      if (['#case', '#handoff'].includes(to.hash)) return { el: to.hash }
+    }
+    return { top: 0 }
+  }
 })
 
 router.beforeEach((to) => {
@@ -246,8 +253,9 @@ router.beforeEach((to) => {
   const userStore = useUserStore()
 
   if (to.meta?.public) {
-    // 已登录还停留在登录页 -> 回各自工作台
-    if (to.name === 'Login' && userStore.isLoggedIn) return userStore.homePath
+    if (to.name === 'Login' && userStore.isLoggedIn) {
+      return loginDestination(router, to.query.redirect, userStore)
+    }
     return true
   }
 

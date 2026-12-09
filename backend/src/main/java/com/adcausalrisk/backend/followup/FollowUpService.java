@@ -54,6 +54,12 @@ public class FollowUpService {
 
     public FollowUpPlan create(Long subjectId, Instant scheduledAt, String purpose, String location,
                                String preparation, AppUserPrincipal principal) {
+        return writeTransaction.execute(status ->
+                createInTransaction(subjectId, scheduledAt, purpose, location, preparation, principal));
+    }
+
+    FollowUpPlan createInTransaction(Long subjectId, Instant scheduledAt, String purpose, String location,
+                                     String preparation, AppUserPrincipal principal) {
         if (scheduledAt == null) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "scheduledAt 不能为空");
         }
@@ -65,17 +71,38 @@ public class FollowUpService {
             throw new BusinessException(
                     ErrorCode.VALIDATION_ERROR, "purpose 长度不能超过 " + MAX_PURPOSE_LENGTH);
         }
-        if (!subjectRepository.existsById(subjectId)) {
+        if (subjectId == null || subjectId <= 0 || !subjectRepository.existsById(subjectId)) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "档案不存在");
         }
         requireWriteAccess(principal, subjectId);
         validateDetails(location, preparation);
 
-        return writeTransaction.execute(status -> {
-            var plan = new FollowUpPlan(subjectId, scheduledAt, text, principal.userId());
-            plan.setBookingDetails(location, preparation);
-            return followUpRepository.saveAndFlush(plan);
-        });
+        var plan = new FollowUpPlan(subjectId, scheduledAt, text, principal.userId());
+        plan.setBookingDetails(location, preparation);
+        return followUpRepository.saveAndFlush(plan);
+    }
+
+    FollowUpPlan rescheduleOverdueInTransaction(long followUpId, Long subjectId, long expectedRevision,
+                                               Instant scheduledAt, String purpose, String location,
+                                               String preparation, AppUserPrincipal principal) {
+        FollowUpPlan plan = followUpRepository.findForUpdate(followUpId).orElseThrow(FollowUpService::denied);
+        requireWriteAccess(principal, plan.getSubjectId());
+        if (!Objects.equals(subjectId, plan.getSubjectId())) throw denied();
+        requireRevision(plan, expectedRevision);
+        Instant now = Instant.now();
+        if (plan.getStatus() != FollowUpPlan.Status.PLANNED || !plan.getScheduledAt().isBefore(now)) {
+            throw conflict("仅可批量改期已逾期的待执行随访");
+        }
+        if (scheduledAt == null || !scheduledAt.isAfter(now)) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "改期时间必须晚于当前时间");
+        }
+        String text = purpose == null ? "" : purpose.trim();
+        if (text.isEmpty() || text.length() > MAX_PURPOSE_LENGTH) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "随访目的不能为空或超过1000字");
+        }
+        validateDetails(location, preparation);
+        plan.editBooking(scheduledAt, text, location, preparation);
+        return followUpRepository.saveAndFlush(plan);
     }
 
     /** {@code PATCH /api/follow-ups/{followUpId}} - reschedule, complete or cancel. */

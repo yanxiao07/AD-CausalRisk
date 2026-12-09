@@ -28,6 +28,8 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -40,7 +42,7 @@ class ResearchCohortApiTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper json;
     @Autowired private JdbcTemplate jdbc;
-    @Autowired private ResearchTableAssessmentService assessments;
+    @Autowired private ValidationPredictionIndex predictionIndex;
 
     private long adminId;
     private long doctorId;
@@ -225,9 +227,21 @@ class ResearchCohortApiTest {
     }
 
     @Test
-    void backfillIndexesCompletedTasksCreatedBeforeV42() {
+    void backfillIndexesCompletedTasksCreatedBeforeV42() throws Exception {
+        Path fixtures = Path.of("../docs/contracts/examples/research-table-agent");
+        String request = Files.readString(fixtures.resolve("request-seven.json"));
+        JsonNode report = json.readTree(Files.readString(fixtures.resolve("response-seven.json")));
+        JsonNode binding = report.path("binding");
+        jdbc.update("""
+                UPDATE research_table_snapshot SET request_json=?, wire_sha256=?, request_sha256=?,
+                    model_json=?, input_sha256=?, context_sha256=? WHERE id=?
+                """, request, ResearchTableProtocol.sha256(request.getBytes(StandardCharsets.UTF_8)),
+                report.path("requestSha256").asText(), report.path("model").toString(),
+                binding.path("inputSha256").asText(), binding.path("trustedContextSha256").asText(), snapshotId);
+        jdbc.update("UPDATE research_table_task SET run_id=?, result_json=? WHERE id=?",
+                report.path("runId").asText(), report.toString(), taskId);
         jdbc.update("DELETE FROM validation_case_prediction WHERE snapshot_id=?", snapshotId);
-        assessments.backfillValidationPredictions();
+        predictionIndex.recoverMissing();
         Long indexed = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM validation_case_prediction WHERE snapshot_id=?
                 """, Long.class, snapshotId);

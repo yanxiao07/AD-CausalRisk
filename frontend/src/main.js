@@ -8,16 +8,22 @@ import './styles/tokens.css'
 import './styles/element-overrides.css'
 import App from './App.vue'
 import router from './router'
+import { useUserStore } from './stores/user.js'
+import { startSessionSync } from './stores/sessionSync.js'
 
 const pinia = createPinia()
 pinia.use(piniaPluginPersistedstate)
 
 const app = createApp(App)
 app.use(pinia)
-app.use(router)
 
-// Resolve the initial route before mounting a layout that can make authenticated requests.
-router.isReady().finally(() => {
+async function mountApp() {
+  const session = startSessionSync(router, useUserStore(pinia))
+  // Check a cached identity before the first route guard or authenticated view.
+  await session.reconcile(router.resolve(router.options.history.location))
+  app.use(router)
+  await router.isReady()
+  session.startWatching()
   app.mount('#app')
 
   // 首屏加载层：只有"确实等了一段时间"才值得播放。
@@ -33,4 +39,6 @@ router.isReady().finally(() => {
       boot.remove()
     }
   }
-})
+}
+
+void mountApp()

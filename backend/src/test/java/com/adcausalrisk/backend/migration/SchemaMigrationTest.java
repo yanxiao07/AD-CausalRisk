@@ -114,7 +114,7 @@ class SchemaMigrationTest {
                         "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17",
                         "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33",
                         "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48",
-                        "49", "50", "51", "52", "53");
+                        "49", "50", "51", "52", "53", "54");
     }
 
     @Test
@@ -134,12 +134,34 @@ class SchemaMigrationTest {
                     VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
                     """, id, researcher, "LEGACY", "a".repeat(64), "b".repeat(64), "[]", "{}");
 
-            assertThat(org.flywaydb.core.Flyway.configure().dataSource(source).load().migrate().migrationsExecuted)
+            assertThat(org.flywaydb.core.Flyway.configure().dataSource(source).target("53").load().migrate().migrationsExecuted)
                     .isEqualTo(1);
             var migrated = legacy.queryForMap(
                     "SELECT report_json,cohort_version_id FROM validation_cohort_report WHERE id=?", id);
             assertThat(migrated.get("report_json")).isEqualTo("{}");
             assertThat(migrated.get("cohort_version_id")).isNull();
+        } finally {
+            legacy.execute("SHUTDOWN");
+        }
+    }
+
+    @Test
+    void upgradingFromV53PreservesFollowUpBatchReceipts() {
+        var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                "jdbc:h2:mem:v54-upgrade-" + java.util.UUID.randomUUID()
+                        + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1", "sa", "");
+        var legacy = new JdbcTemplate(source);
+        try {
+            Flyway.configure().dataSource(source).target("53").load().migrate();
+            Long admin = legacy.queryForObject("SELECT id FROM sys_user WHERE username='admin'", Long.class);
+            String id = java.util.UUID.randomUUID().toString();
+            legacy.update("""
+                    INSERT INTO follow_up_batch_operation(id,idempotency_key,created_by,created_at,result_json)
+                    VALUES (?,?,?,CURRENT_TIMESTAMP,?)
+                    """, id, "legacy-batch", admin, "[]");
+            assertThat(Flyway.configure().dataSource(source).load().migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(legacy.queryForMap("SELECT request_sha256,result_json FROM follow_up_batch_operation WHERE id=?", id))
+                    .containsEntry("request_sha256", null).containsEntry("result_json", "[]");
         } finally {
             legacy.execute("SHUTDOWN");
         }

@@ -70,6 +70,7 @@
                   <span>{{ scopeLabel }}</span>
                 </div>
               </div>
+              <p v-if="indexMessage" class="section-note" aria-live="polite">{{ indexMessage }}</p>
             </section>
 
             <section v-if="isDoctor" class="report-basis" aria-labelledby="report-basis-title">
@@ -157,6 +158,18 @@
           <summary>结果解读<span v-if="isDoctor"> · 研究模型详情</span></summary>
           <template v-if="resultExpanded">
               <h3 class="section-title">本次预测的<TermHelp name="attribution" label="分组贡献" /></h3>
+              <div class="report-reference">
+                <template v-if="reference">
+                  <p><strong>解释参照</strong> · {{ reference.label }}</p>
+                  <p>{{ reference.months }} 个月参照累计发生概率：阿尔茨海默病 {{ cif(reference.ad) }}，其他痴呆 {{ cif(reference.other) }}。</p>
+                  <p>各组贡献表示本次预测相对该参照的变化。</p>
+                  <details>
+                    <summary>查看参照标识</summary>
+                    <code class="mono">{{ reference.sha256 }}</code>
+                  </details>
+                </template>
+                <p v-else>本报告缺少可核对的解释参照。</p>
+              </div>
               <ResearchAttributionGraph :contributions="contributions" />
               <el-table :data="contributions" size="small">
                 <el-table-column label="因素" min-width="180">
@@ -226,7 +239,7 @@ import TermHelp from '@/components/common/TermHelp.vue'
 import DataCard from '@/components/common/DataCard.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
-import { downloadResearchReport, getResearchReportTask } from '@/api/research.js'
+import { downloadResearchReport, getResearchReportTask, getValidationIndexStatus } from '@/api/research.js'
 import { getSubjectCapabilities } from '@/api/subjects.js'
 import ResearchAttributionGraph from '@/components/assessment/ResearchAttributionGraph.vue'
 import ResearchAdmissionGuidance from '@/components/assessment/ResearchAdmissionGuidance.vue'
@@ -234,7 +247,8 @@ import FollowUpDialog from '@/components/followup/FollowUpDialog.vue'
 import DoctorSupplementPanel from '@/components/assessment/DoctorSupplementPanel.vue'
 import PatientPublication from '@/components/assessment/PatientPublication.vue'
 import {
-  CONTROLLED_RESEARCH, modelContributions, researchFeatureLabel as featureLabel, researchIssueLabel as issueLabel,
+  CONTROLLED_RESEARCH, modelContributions, modelExplanationReference,
+  researchFeatureLabel as featureLabel, researchIssueLabel as issueLabel,
   researchScopeLabel, signedContribution as signed
 } from '@/utils/researchResults.js'
 import { formatDateTime } from '@/utils/datetime.js'
@@ -248,6 +262,14 @@ const resultExpanded = ref(!isDoctor)
 const followUpOpen = ref(false)
 const canArrangeFollowUp = ref(false)
 const task = ref(null)
+const indexStatus = ref(null)
+const indexMessages = {
+  INDEXED: '预测已建立验证索引。病例进入队列仍需满足纳入和授权条件。',
+  PENDING: '验证索引待补齐，系统会用已保存的结果重试。',
+  REVIEW_REQUIRED: '验证索引需要核对保存的结果、快照或索引记录。',
+  UNAVAILABLE: '暂时无法核对验证索引。'
+}
+const indexMessage = computed(() => indexMessages[indexStatus.value])
 const loading = ref(true)
 const error = ref('')
 const exporting = ref(false)
@@ -339,6 +361,7 @@ const statusDescription = computed(() => {
 })
 
 const contributions = computed(() => modelContributions(task.value))
+const reference = computed(() => modelExplanationReference(result.value))
 
 const pretty = computed(() => JSON.stringify(result.value, null, 2))
 
@@ -372,6 +395,7 @@ async function load() {
   canArrangeFollowUp.value = false
   resultExpanded.value = !isDoctor
   task.value = null
+  indexStatus.value = null
   if (!Number.isInteger(taskId) || taskId <= 0) {
     error.value = '研究任务 ID 无效'
     loading.value = false
@@ -383,6 +407,15 @@ async function load() {
     const response = await getResearchReportTask(taskId)
     if (sequence !== requestId) return
     task.value = response
+    if (response?.status === 'COMPLETED') {
+      getValidationIndexStatus(taskId)
+        .then(receipt => {
+          if (sequence === requestId) indexStatus.value = receipt?.status
+        })
+        .catch(() => {
+          if (sequence === requestId) indexStatus.value = 'UNAVAILABLE'
+        })
+    }
     if (isDoctor && response?.subjectId) {
       const capabilities = await getSubjectCapabilities(response.subjectId).catch(() => null)
       if (sequence === requestId) canArrangeFollowUp.value = capabilities?.writeClinical === true
@@ -583,6 +616,16 @@ watch(() => route.params.taskId, load, { immediate: true })
   font-size: 12px;
   word-break: break-all;
 }
+
+.report-reference {
+  margin-bottom: 16px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg-soft);
+}
+
+.report-reference p { margin: 0 0 6px; }
+.report-reference p:last-child { margin-bottom: 0; }
 
 .json {
   max-height: 420px;

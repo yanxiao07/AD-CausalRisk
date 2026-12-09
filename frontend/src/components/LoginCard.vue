@@ -212,11 +212,13 @@
 
 <script setup>
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import { closeSessionAndVerify, login as apiLogin } from '@/api/auth.js'
 import { rolePortraits } from '@/components/rolePortraits'
 import { roleMeta } from '@/data/roleMeta'
+import { useUserStore } from '@/stores/user.js'
+import { loginDestination } from '@/utils/loginDestination.js'
 
 const props = defineProps({
   /** 当前身份：doctor | researcher | admin | patient。 */
@@ -241,6 +243,8 @@ const roleFacts = {
 const REMEMBER_PREFIX = 'ad-causalrisk:remembered-account:'
 
 const router = useRouter()
+const route = useRoute()
+const user = useUserStore()
 
 const username = ref('')
 const password = ref('')
@@ -409,8 +413,7 @@ async function submit() {
     password.value = ''
     emit('logged-in', data ?? null)
 
-    const target = roleHomePath(props.currentRole)
-    if (router.resolve(target).matched.length > 0) await router.push(target)
+    await router.replace(loginDestination(router, route.query.redirect, user, roleHomePath(props.currentRole)))
   } catch (problem) {
     if (problem?.message) fail(problem.message)
     else if (problem?.code === -1) fail('无法连接服务器，请确认后端已启动（默认 http://localhost:8080）。')

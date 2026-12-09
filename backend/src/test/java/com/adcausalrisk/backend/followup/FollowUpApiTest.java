@@ -273,11 +273,12 @@ class FollowUpApiTest {
     void batchFollowUpIsIdempotentAndReportsPartialFailure() throws Exception {
         MockHttpSession admin = login("admin");
         String key = "batch-" + UUID.randomUUID();
+        String request = batchJson();
 
         JsonNode first = bodyOf(mockMvc.perform(post("/api/follow-ups/batch")
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(batchJson())
+                        .content(request)
                         .session(admin))
                 .andExpect(status().isOk())
                 .andReturn());
@@ -294,7 +295,7 @@ class FollowUpApiTest {
         JsonNode replay = bodyOf(mockMvc.perform(post("/api/follow-ups/batch")
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(batchJson())
+                        .content(request)
                         .session(admin))
                 .andExpect(status().isOk())
                 .andReturn());
@@ -330,6 +331,94 @@ class FollowUpApiTest {
         assertThat(jdbc.queryForObject(
                 "SELECT COUNT(*) FROM follow_up_plan WHERE subject_id = ?", Integer.class, subjectId))
                 .isEqualTo(before);
+    }
+
+    @Test
+    void batchReschedulesOnlySelectedOverdueRevisionAndPreservesPartialFailures() throws Exception {
+        MockHttpSession admin = login("admin");
+        long selected = overdueFollowUp(admin);
+        long stale = overdueFollowUp(admin);
+        jdbc.update("UPDATE follow_up_plan SET appointment_revision=1 WHERE id=?", stale);
+        String key = "reschedule-" + UUID.randomUUID();
+        String request = rescheduleJson(selected, stale);
+
+        JsonNode result = bodyOf(mockMvc.perform(post("/api/follow-ups/batch")
+                        .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
+                        .content(request).session(admin))
+                .andExpect(status().isOk()).andReturn()).path("data");
+        assertThat(result.at("/results/0/followUpId").asLong()).isEqualTo(selected);
+        assertThat(result.at("/results/0/success").asBoolean()).isTrue();
+        assertThat(result.at("/results/1/followUpId").asLong()).isEqualTo(stale);
+        assertThat(result.at("/results/1/success").asBoolean()).isFalse();
+        assertThat(result.at("/results/1/error").asText()).contains("已更新");
+        assertThat(revision(selected)).isEqualTo(1);
+        assertThat(revision(stale)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM follow_up_plan WHERE subject_id=?", Integer.class, subjectId))
+                .isEqualTo(2);
+
+        JsonNode replay = bodyOf(mockMvc.perform(post("/api/follow-ups/batch")
+                        .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
+                        .content(request).session(admin))
+                .andExpect(status().isOk()).andReturn()).path("data");
+        assertThat(replay.path("replayed").asBoolean()).isTrue();
+        assertThat(replay.path("results")).isEqualTo(result.path("results"));
+        mockMvc.perform(post("/api/follow-ups/batch")
+                        .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
+                        .content(request.replace("认知量表复查", "新目的")).session(admin))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void receiptWriteFailureRollsBackOnlyCurrentItemAndSameKeyCanResume() throws Exception {
+        MockHttpSession admin = login("admin");
+        long first = overdueFollowUp(admin);
+        long second = overdueFollowUp(admin);
+        String key = "receipt-failure-" + UUID.randomUUID();
+        String request = rescheduleJson(first, second);
+        jdbc.execute("ALTER TABLE follow_up_batch_operation ADD CONSTRAINT test_intact_receipt "
+                + "CHECK (idempotency_key <> '" + key + "' OR result_json IS NULL "
+                + "OR result_json NOT LIKE '%\"index\":1%')");
+        try {
+            mockMvc.perform(post("/api/follow-ups/batch")
+                            .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
+                            .content(request).session(admin))
+                    .andExpect(status().isInternalServerError());
+            assertThat(revision(first)).isEqualTo(1);
+            assertThat(revision(second)).isZero();
+            String prefix = jdbc.queryForObject("SELECT result_json FROM follow_up_batch_operation WHERE idempotency_key=?",
+                    String.class, key);
+            assertThat(objectMapper.readTree(prefix).size()).isEqualTo(1);
+        } finally {
+            jdbc.execute("ALTER TABLE follow_up_batch_operation DROP CONSTRAINT test_intact_receipt");
+        }
+        JsonNode resumed = bodyOf(mockMvc.perform(post("/api/follow-ups/batch")
+                        .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
+                        .content(request).session(admin))
+                .andExpect(status().isOk()).andReturn()).path("data");
+        assertThat(resumed.path("replayed").asBoolean()).isTrue();
+        assertThat(resumed.at("/results/0/success").asBoolean()).isTrue();
+        assertThat(resumed.at("/results/1/success").asBoolean()).isTrue();
+        assertThat(revision(first)).isEqualTo(1);
+        assertThat(revision(second)).isEqualTo(1);
+    }
+
+    private String rescheduleJson(long... ids) throws Exception {
+        String newTime = Instant.now().plus(7, ChronoUnit.DAYS).toString();
+        var items = java.util.Arrays.stream(ids).mapToObj(id -> Map.of(
+                "subjectId", subjectId, "followUpId", id, "appointmentRevision", 0,
+                "scheduledAt", newTime, "purpose", "认知量表复查")).toList();
+        return objectMapper.writeValueAsString(Map.of("items", items));
+    }
+
+    private long overdueFollowUp(MockHttpSession session) throws Exception {
+        long id = createFollowUp(session);
+        jdbc.update("UPDATE follow_up_plan SET scheduled_at=? WHERE id=?",
+                java.sql.Timestamp.from(Instant.now().minus(2, ChronoUnit.DAYS)), id);
+        return id;
+    }
+
+    private long revision(long id) {
+        return jdbc.queryForObject("SELECT appointment_revision FROM follow_up_plan WHERE id=?", Long.class, id);
     }
 
     // ------------------------------------------------------------------

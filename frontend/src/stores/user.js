@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia'
 
+export const USER_STORAGE_KEY = 'ad-causalrisk-user'
+
 /**
  * 登录用户。字段与 `POST /api/auth/login` 返回的 data 对齐：
  * { id, username, roles, menus }
@@ -73,7 +75,7 @@ export const useUserStore = defineStore('user', {
   },
 
   persist: {
-    key: 'ad-causalrisk-user',
+    key: USER_STORAGE_KEY,
     pick: ['id', 'username', 'roles', 'menus', 'permissions']
   }
 })

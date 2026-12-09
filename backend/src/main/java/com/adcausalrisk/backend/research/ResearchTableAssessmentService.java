@@ -122,6 +122,7 @@ class ResearchTableAssessmentService {
     private final PatientConclusionTemplateService conclusionTemplates;
     private final AuditService audit;
     private final Clock clock;
+    private final ValidationPredictionIndex predictionIndex;
     @Value("${research.table.test-fixtures-enabled:false}")
     private boolean testFixturesEnabled;
     @Value("${research.table.controlled-admission-enabled:false}")
@@ -134,7 +135,7 @@ class ResearchTableAssessmentService {
             ResearchTaskLease lease, QualityCheckService qualityChecks, AuditService audit, Clock clock,
             ControlledResearchCompletion controlledCompletion,
             CurrentArchiveQuality archiveQuality,
-            PatientConclusionTemplateService conclusionTemplates) {
+            PatientConclusionTemplateService conclusionTemplates, ValidationPredictionIndex predictionIndex) {
         this.jdbc = jdbc;
         transaction = new TransactionTemplate(manager);
         this.idempotency = idempotency;
@@ -150,6 +151,7 @@ class ResearchTableAssessmentService {
         this.conclusionTemplates = conclusionTemplates;
         this.audit = audit;
         this.clock = clock;
+        this.predictionIndex = predictionIndex;
     }
 
     Task submit(long snapshotId, String key, AppUserPrincipal principal) {
@@ -1283,69 +1285,7 @@ class ResearchTableAssessmentService {
                 WHERE id=? AND status='RUNNING' AND execution_id=?
                 """, status, code, result, Timestamp.from(clock.instant()), taskId, executionId);
         if (updated == 1 && "COMPLETED".equals(status) && result != null) {
-            recordValidationPrediction(snapshot, result);
-        }
-    }
-
-    /**
-     * Index a completed prediction by subject + artifact so a validation cohort can
-     * hold the same case under multiple model versions. This is deliberately
-     * idempotent: retries and re-submissions may reach the same terminal task.
-     */
-    private void recordValidationPrediction(Snapshot snapshot, String result) {
-        recordValidationPrediction(snapshot.binding().subjectId(), snapshot.binding().snapshotId(),
-                snapshot.model(), result, snapshot.binding().inputSha256());
-    }
-
-    /**
-     * V42 migration backfill: completed tasks created before the prediction index existed
-     * still need to participate in validation cohorts. The operation is idempotent and is
-     * intentionally best-effort; a malformed historical result must not stop application
-     * startup or a new assessment.
-     */
-    public void backfillValidationPredictions() {
-        jdbc.query("""
-                SELECT s.subject_id,s.id,s.model_json,s.input_sha256,t.result_json
-                FROM research_table_task t
-                JOIN research_table_snapshot s ON s.id=t.snapshot_id
-                WHERE t.status='COMPLETED' AND t.result_json IS NOT NULL
-                  AND NOT EXISTS (
-                      SELECT 1 FROM validation_case_prediction p WHERE p.snapshot_id=s.id
-                  )
-                """, row -> {
-            try {
-                JsonNode model = protocol.parse(row.getString("model_json").getBytes(StandardCharsets.UTF_8));
-                recordValidationPrediction(row.getLong("subject_id"), row.getLong("id"),
-                        model, row.getString("result_json"), row.getString("input_sha256"));
-            } catch (IOException | RuntimeException ignored) {
-                // Keep the historical task visible even if its result cannot be indexed.
-            }
-        });
-    }
-
-    private void recordValidationPrediction(long subjectId, long snapshotId, JsonNode model,
-                                            String result, String inputSha256) {
-        try {
-            JsonNode parsed = protocol.parse(result.getBytes(StandardCharsets.UTF_8));
-            JsonNode probability = parsed.path("prediction").path("adCif24m");
-            String artifact = model.path("artifactSha256").asText(null);
-            if (!probability.isNumber() || artifact == null || !artifact.matches("[a-f0-9]{64}")) return;
-            BigDecimal risk = probability.decimalValue();
-            if (risk.signum() < 0 || risk.compareTo(BigDecimal.ONE) > 0) return;
-            boolean clinicalUse = parsed.path("clinicalUse").asBoolean(false);
-            jdbc.update("""
-                    INSERT INTO validation_case_prediction
-                        (subject_id,artifact_sha256,snapshot_id,risk,input_sha256,clinical_use,created_at)
-                    SELECT ?,?,?,?,?,?,?
-                    WHERE NOT EXISTS (
-                        SELECT 1 FROM validation_case_prediction
-                        WHERE subject_id=? AND artifact_sha256=? AND snapshot_id=?)
-                    """, subjectId, artifact, snapshotId, risk, inputSha256,
-                    clinicalUse, Timestamp.from(clock.instant()),
-                    subjectId, artifact, snapshotId);
-        } catch (IOException | RuntimeException ignored) {
-            // A prediction index is supporting evidence. Never fail the task's terminal state
-            // because an optional validation index row could not be written.
+            predictionIndex.index(taskId);
         }
     }
 
@@ -1394,12 +1334,24 @@ class ResearchTableAssessmentService {
     }
 
     Task report(long id, AppUserPrincipal principal) {
+        return reportRow(id, principal, (row, index) -> mapTask(row, principal));
+    }
+
+    ValidationPredictionIndex.Status validationIndexStatus(long id, AppUserPrincipal principal) {
+        String status = reportRow(id, principal, (row, index) -> {
+            requireTaskRead(row, principal);
+            return row.getString("status");
+        });
+        return predictionIndex.status(id, status);
+    }
+
+    private <T> T reportRow(long id, AppUserPrincipal principal,
+                            org.springframework.jdbc.core.RowMapper<T> mapper) {
         ReportScope scope = reportScope(principal);
         List<Object> params = new ArrayList<>();
         params.add(id);
         params.addAll(scope.params());
-        return jdbc.query(TASK_QUERY + " WHERE t.id=?" + scope.filter(),
-                        (row, index) -> mapTask(row, principal), params.toArray())
+        return jdbc.query(TASK_QUERY + " WHERE t.id=?" + scope.filter(), mapper, params.toArray())
                 .stream()
                 .findFirst()
                 .orElseThrow(() -> new BusinessException(ErrorCode.ACCESS_DENIED));
@@ -1742,7 +1694,7 @@ class ResearchTableAssessmentService {
         return find(taskId, principal);
     }
 
-    private Task mapTask(java.sql.ResultSet row, AppUserPrincipal principal) throws java.sql.SQLException {
+    private void requireTaskRead(ResultSet row, AppUserPrincipal principal) throws SQLException {
         long subjectId = row.getLong("subject_id");
         long ownerId = row.getLong("authorized_user_id");
         boolean owner = principal.userId() == ownerId;
@@ -1752,6 +1704,11 @@ class ResearchTableAssessmentService {
         if (!access.canReadRawScores(principal, subjectId) || (!owner && !treatingDoctor)) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
+    }
+
+    private Task mapTask(ResultSet row, AppUserPrincipal principal) throws SQLException {
+        requireTaskRead(row, principal);
+        long subjectId = row.getLong("subject_id");
         String result = row.getString("result_json");
         try {
             Timestamp reviewedAt = row.getTimestamp("reviewed_at");

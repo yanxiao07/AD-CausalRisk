@@ -311,6 +311,15 @@ public class ResearchTableAssessmentController {
         return Envelope.success(service.report(id, (AppUserPrincipal) auth.getPrincipal()));
     }
 
+    record ValidationIndexView(ValidationPredictionIndex.Status status) {}
+
+    @GetMapping("/reports/{id}/validation-index")
+    public Envelope<ValidationIndexView> validationIndex(@PathVariable long id, Authentication auth) {
+        if (id <= 0) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
+        return Envelope.success(new ValidationIndexView(
+                service.validationIndexStatus(id, (AppUserPrincipal) auth.getPrincipal())));
+    }
+
     @GetMapping("/{id}")
     public Envelope<?> task(@PathVariable long id, Authentication auth) {
         if (id <= 0) {
