@@ -19,6 +19,7 @@
       </div>
 
       <el-menu
+        id="workspace-navigation"
         :default-active="activeKey"
         :collapse="collapsed && !isNarrow"
         :collapse-transition="false"
@@ -35,8 +36,15 @@
       </el-menu>
 
       <div class="shell__aside-foot">
-        <el-tooltip :content="collapsed ? '展开菜单' : '收起菜单'" placement="right">
-          <el-button text :icon="collapsed ? Expand : Fold" @click="collapsed = !collapsed" />
+        <el-tooltip :content="collapsed ? '展开菜单' : '收起菜单'" placement="right" :trigger-keys="[]">
+          <el-button
+            text
+            :icon="collapsed ? Expand : Fold"
+            :aria-label="collapsed ? '展开菜单' : '收起菜单'"
+            :aria-expanded="!collapsed"
+            aria-controls="workspace-navigation"
+            @click="collapsed = !collapsed"
+          />
         </el-tooltip>
         <span v-if="!collapsed" class="shell__version">v0.1 · P7</span>
       </div>
@@ -254,9 +262,13 @@ onBeforeUnmount(() => {
 }
 
 .shell__aside {
+  position: sticky;
+  top: 0;
   display: flex;
   flex-direction: column;
   width: 232px;
+  height: 100vh;
+  height: 100dvh;
   padding: 18px 12px;
   background: rgba(255, 255, 255, 0.78);
   border-right: 1px solid var(--line);
@@ -273,6 +285,7 @@ onBeforeUnmount(() => {
 .brand {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 10px;
   padding: 2px 8px 18px;
 }
@@ -311,9 +324,11 @@ onBeforeUnmount(() => {
 
 .shell__menu {
   flex: 1;
+  min-height: 0;
   border-right: none;
   background: transparent;
   overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .shell__menu :deep(.el-menu-item) {
@@ -349,6 +364,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
   padding: 10px 6px 0;
   border-top: 1px solid var(--line);
 }
@@ -477,6 +493,7 @@ onBeforeUnmount(() => {
     inset: 0 auto 0 0;
     z-index: 40;
     width: 264px;
+    height: auto;
     max-width: 86vw;
     transform: translateX(-105%);
     transition: transform var(--dur-base) var(--ease-out);

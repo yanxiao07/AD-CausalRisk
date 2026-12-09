@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import json
 from pathlib import Path
 import unittest
@@ -46,6 +47,42 @@ class ContractTests(unittest.TestCase):
         response = json.loads((examples / 'validation-report.response.example.json').read_text(encoding='utf-8'))
         for shape, value in [('ValidationReportScope', request), ('Envelope', response), ('ValidationReport', response['data'])]:
             Draft202012Validator(schemas[shape], format_checker=FormatChecker()).validate(value)
+
+    def test_public_graph_replay_matches_saved_protocol_and_receipt_states(self):
+        protocol_bytes = (ROOT / 'research_runtime/graph_protocol.json').read_bytes()
+        protocol = json.loads(protocol_bytes)
+        expected_sha = hashlib.sha256(protocol_bytes).hexdigest()
+        fixtures = ROOT / 'frontend/src/data/constructedTimepointReplay.json'
+        examples = json.loads(fixtures.read_text(encoding='utf-8'))
+        computed = examples['before-index']
+        blocked = examples['unknown-availability']
+        self.assertEqual({computed['indexDate'], blocked['indexDate']}, {'2020-01-03'})
+        self.assertNotEqual(computed['snapshotSha256'], blocked['snapshotSha256'])
+
+        for result in (computed, blocked):
+            with self.subTest(example=result['example']):
+                self.assertEqual(result['graphProtocolSha256'], expected_sha)
+                self.assertEqual(result['dataScope'], 'CONSTRUCTED_EXAMPLE')
+                self.assertEqual([node['feature'] for node in result['nodes']], protocol['features'])
+                self.assertEqual([[edge['source'], edge['target']] for edge in result['edges']], protocol['prior_edges'])
+
+        self.assertEqual(computed['status'], 'COMPUTED_CONSTRUCTED')
+        trace = computed['explanation']
+        self.assertEqual(trace['semantics'], protocol['edge_semantics'])
+        self.assertEqual(trace['effectiveCrossRoutes'], protocol['prior_edges'])
+        self.assertEqual(trace['inputObserved'], dict.fromkeys(protocol['features'], True))
+        self.assertTrue(all(edge['status'] == 'USED' for edge in computed['edges']))
+        self.assertEqual(blocked['status'], 'BLOCKED')
+        self.assertIsNone(blocked['cif'])
+        self.assertIsNone(blocked['explanation'])
+        self.assertIn('MISSING_MRI_PATTERN_NOT_PERMITTED', blocked['blockers'])
+        available = {node['feature'] for node in blocked['nodes'] if node['status'] == 'AVAILABLE_BEFORE_INDEX'}
+        unknown = {node['feature'] for node in blocked['nodes'] if node['status'] == 'AVAILABILITY_UNKNOWN'}
+        self.assertEqual(unknown, {'mri_left_hippocampus_volume', 'mri_right_hippocampus_volume'})
+        self.assertEqual(available, set(protocol['features']) - unknown)
+        for edge in blocked['edges']:
+            allowed = {edge['source'], edge['target']} <= available
+            self.assertEqual(edge['status'], 'CANDIDATE_ONLY' if allowed else 'EVIDENCE_UNAVAILABLE')
     def test_synthetic_csv_row_counts_and_keys(self):
         for name,expected in [('subjects.synthetic.csv',100),('visits.synthetic.csv',200),('features.synthetic.csv',300)]:
             with (ROOT/'fixtures'/name).open(encoding='utf-8',newline='') as stream:rows=list(csv.DictReader(stream))
