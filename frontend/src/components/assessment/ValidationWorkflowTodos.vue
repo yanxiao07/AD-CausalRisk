@@ -1,7 +1,8 @@
 <template>
   <DataCard v-if="visible" title="验证病例待办" subtitle="按当前角色展示需要处理的验证病例；每次流转都记录审计。" padding="none">
     <template #header-extra>
-      <el-button text type="primary" @click="router.push('/reviews?tab=research')">研究复核</el-button>
+      <el-button v-if="user.hasRole('DOCTOR')" text type="primary"
+        @click="router.push('/reviews?tab=research')">研究复核</el-button>
       <el-button text type="primary" :loading="loading" @click="load">刷新待办</el-button>
     </template>
     <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon />

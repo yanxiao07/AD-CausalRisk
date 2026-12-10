@@ -81,7 +81,7 @@ function workbench() {
     count,
     target,
     items: count
-      ? [{ alias: '高危患者甲', subjectCode: 'CARE-E2E-101', title, target }]
+      ? [{ alias: '高危患者甲', subjectCode: 'CARE-E2E-101', subjectId: 101, title, target }]
       : []
   })
   return {
@@ -89,7 +89,7 @@ function workbench() {
     highRiskResearch: queue(2, '/reviews?tab=research', '研究复核'),
     highRiskLegacy: queue(1, '/reviews?tab=legacy', '旧规则复核'),
     followUpOverdue: queue(3, '/follow-ups', '随访逾期'),
-    qualityExceptions: queue(4, '/quality', '质控异常'),
+    qualityExceptions: queue(4, '/quality?status=ISSUES', '质控异常'),
     reportsUnsigned: queue(0, '/reports', '报告待签字'),
     failedAssessments: queue(0, '/tasks?status=FAILED', '评估失败')
   }
@@ -491,6 +491,26 @@ const cases = [
     await page.waitForFunction(() => location.pathname === '/reviews')
   }],
 
+  ['doctor-quality-queue-opens-the-authorized-quality-list', async (page) => {
+    await login(page, 'doctor')
+    for (const [selector, expectedSubject] of [['.queue-card__all', null], ['.queue-items button', '101']]) {
+      await page.goto(`${BASE}/doctor`, { waitUntil: 'domcontentloaded' })
+      const target = await page.waitForFunction(selector => {
+        const card = [...document.querySelectorAll('.queue-card')].find(
+          item => item.querySelector('.queue-card__label')?.textContent.includes('质控异常')
+        )
+        return card?.querySelector(selector)
+      }, {}, selector)
+      await target.asElement().click()
+      await page.waitForFunction(() => location.pathname === '/quality')
+      await page.waitForSelector('.qc-page')
+      const url = new URL(page.url())
+      assert.equal(url.searchParams.get('status'), 'ISSUES')
+      assert.equal(url.searchParams.get('subjectId'), expectedSubject)
+      assert.ok(!(await bodyText(page)).includes('生成测试快照'))
+    }
+  }],
+
   ['D2-care-gap-and-doctor-draft', async (page, state) => {
     await login(page, 'doctor')
     await page.goto(`${BASE}/subjects?subjectId=101`, { waitUntil: 'domcontentloaded' })
@@ -522,6 +542,7 @@ const cases = [
     await login(page, 'admin')
     await page.goto(`${BASE}/admin/validation`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.todo-row')
+    assert.ok(!(await bodyText(page)).includes('研究复核'), 'administrator sees a doctor-only shortcut')
     await page.click('.todo-row')
     await page.waitForSelector('.workflow-buttons')
     await clickButtonByText(page, '.workflow-buttons .el-button', '批准授权')
@@ -537,10 +558,7 @@ const cases = [
     await login(page, 'researcher')
     await page.goto(`${BASE}/researcher`, { waitUntil: 'domcontentloaded' })
     await page.waitForSelector('.todo-row')
-    await page.evaluate(() => [...document.querySelectorAll('button')].find(el => (el.textContent || '').trim() === '研究复核')?.click())
-    await page.waitForFunction(() => location.pathname === '/reviews' && new URLSearchParams(location.search).get('tab') === 'research')
-    await page.goto(`${BASE}/researcher`, { waitUntil: 'domcontentloaded' })
-    await page.waitForSelector('.todo-row')
+    assert.ok(!(await bodyText(page)).includes('研究复核'), 'researcher sees a doctor-only shortcut')
     await page.click('.todo-row')
     await page.waitForSelector('.workflow-buttons')
     await clickButtonByText(page, '.workflow-buttons .el-button', '开始验证分析')

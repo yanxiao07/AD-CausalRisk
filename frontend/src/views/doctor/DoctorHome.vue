@@ -61,7 +61,7 @@
         <p class="queue-card__hint">{{ card.hint }}</p>
         <ul class="queue-items">
           <li v-for="item in card.queue.items" :key="item.target + item.subjectId">
-            <button type="button" @click="go(item.target)">
+            <button type="button" @click="goQueueItem(card.key, item)">
               <span class="queue-items__main">{{ item.alias || item.subjectCode }}</span>
               <span v-if="card.key === 'quality'" class="queue-items__side" :title="item.detail">
                 {{ qualitySummary(item.detail || item.title) }}
@@ -167,6 +167,14 @@ function emptyQueue(key) {
 
 function go(target) {
   if (target) router.push(target)
+}
+
+function goQueueItem(key, item) {
+  if (key === 'quality' && item.subjectId) {
+    router.push({ name: 'QcList', query: { status: 'ISSUES', subjectId: item.subjectId } })
+    return
+  }
+  go(item.target)
 }
 
 function qualitySummary(value) {
