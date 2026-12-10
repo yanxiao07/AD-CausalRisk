@@ -98,6 +98,42 @@ class LocalRecoveryTest(unittest.TestCase):
         self.assertEqual(request.get_header("Authorization"), "Bearer fixture-secret")
         self.assertEqual(opened.call_args.kwargs["timeout"], 2)
 
+    def test_build_reinstalls_stale_frontend_dependencies(self):
+        frontend = self.root / "frontend"
+        modules = frontend / "node_modules"
+        vite = modules / "vite/bin/vite.js"
+        vite.parent.mkdir(parents=True)
+        vite.touch()
+        (modules / "vite/package.json").write_text("{}", encoding="utf-8")
+        (frontend / "package.json").write_text(
+            '{"dependencies": {"gsap": "3.15.1"}, "devDependencies": {"vite": "5"}}',
+            encoding="utf-8",
+        )
+        lock = frontend / "package-lock.json"
+        lock.write_text('{"lockfileVersion": 3}', encoding="utf-8")
+        gsap = modules / "gsap/package.json"
+        npm_calls = []
+
+        def run(arguments, **kwargs):
+            if arguments[-2:] == ["npm.cmd", "ci"]:
+                npm_calls.append(kwargs["cwd"])
+                gsap.parent.mkdir(exist_ok=True)
+                gsap.write_text("{}", encoding="utf-8")
+
+        with patch.object(self.launcher, "ROOT", self.root), \
+             patch.object(self.launcher.shutil, "which", return_value="fixture"), \
+             patch.object(self.launcher.subprocess, "run", side_effect=run):
+            self.launcher.build_app({})
+            self.assertEqual(npm_calls, [frontend])
+            self.assertTrue(gsap.is_file())
+            self.launcher.build_app({})
+            self.assertEqual(npm_calls, [frontend])
+            lock.write_text('{"lockfileVersion": 3, "changed": true}', encoding="utf-8")
+            self.launcher.build_app({})
+            gsap.unlink()
+            self.launcher.build_app({})
+        self.assertEqual(npm_calls, [frontend, frontend, frontend])
+
     def test_windows_credential_input_uses_stdin_instead_of_command_arguments(self):
         completed = subprocess.CompletedProcess([], 0, stdout=base64.b64encode(b"encrypted-fixture").decode())
         with patch.object(self.launcher.subprocess, "run", return_value=completed) as run:
