@@ -16,6 +16,8 @@ npm run dev
 npm run build
 ```
 
+拉取新代码后，手动启动时先在 `frontend/` 运行 `npm ci`，再重启 Vite。Windows 双击启动器会在依赖清单或锁文件变化时自动重装。若旧实例仍在运行，先正常退出再启动。
+
 默认开发地址为 `http://localhost:5173`，Vite 把 `/api` 转发到 Java 的 `http://localhost:8080`。Java 启动及数据库配置见[后端 README](../backend/README.md)。后端不可用时显示请求错误。
 
 本机演练可在同一 Edge 浏览器配置中分别打开以下地址。四个地址接入同一套演练数据，Java 登录会话按主机名隔离。若演练使用 5176 端口，把主机名和端口里的 `5173` 都改为 `5176`。远程站点并行登录可使用不同的浏览器配置文件。

@@ -204,9 +204,21 @@ def build_app(config):
     if config.get("mavenRepository"):
         maven.append(f"-Dmaven.repo.local={ROOT / config['mavenRepository']}")
     subprocess.run(maven, cwd=ROOT / "backend", env=ENV, check=True)
-    if not (ROOT / "frontend/node_modules/vite/bin/vite.js").is_file():
-        print("首次启动，正在安装前端锁定依赖…", flush=True)
-        subprocess.run(["cmd.exe", "/d", "/c", "npm.cmd", "ci"], cwd=ROOT / "frontend", env=ENV, check=True)
+    frontend = ROOT / "frontend"
+    modules = frontend / "node_modules"
+    manifest_bytes = (frontend / "package.json").read_bytes()
+    lock_bytes = (frontend / "package-lock.json").read_bytes()
+    fingerprint = hashlib.sha256(manifest_bytes + b"\0" + lock_bytes).hexdigest()
+    manifest = json.loads(manifest_bytes)
+    required = manifest.get("dependencies", {}).keys() | manifest.get("devDependencies", {}).keys()
+    marker = modules / ".adcr-dependency-fingerprint"
+    if (marker.is_file() and marker.read_text(encoding="ascii") == fingerprint
+            and (modules / "vite/bin/vite.js").is_file()
+            and all((modules / name / "package.json").is_file() for name in required)):
+        return
+    print("前端依赖缺失或版本已更新，正在按锁文件安装…", flush=True)
+    subprocess.run(["cmd.exe", "/d", "/c", "npm.cmd", "ci"], cwd=frontend, env=ENV, check=True)
+    marker.write_text(fingerprint, encoding="ascii")
 
 
 def start(model, config, preview, ports, database):
