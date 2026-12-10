@@ -203,7 +203,7 @@ const routes = [
     path: '/quality',
     name: 'QcList',
     component: () => import('../views/researcher/QcList.vue'),
-    meta: { title: '数据质控', layout: 'sidebar', roles: ['RESEARCHER', 'ADMIN'] }
+    meta: { title: '数据质控', layout: 'sidebar', roles: ['RESEARCHER', 'ADMIN', 'DOCTOR'] }
   },
   {
     path: '/tasks',

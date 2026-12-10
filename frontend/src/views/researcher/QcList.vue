@@ -8,6 +8,7 @@
     >
       <template #extra>
         <el-radio-group v-model="status" size="small" @change="reload">
+          <el-radio-button value="ISSUES">有异常</el-radio-button>
           <el-radio-button value="BLOCKED">被阻断</el-radio-button>
           <el-radio-button value="WARN">需关注</el-radio-button>
           <el-radio-button value="PASS">通过</el-radio-button>
@@ -38,7 +39,7 @@
           @clear="reload"
         />
         <el-button size="small" :icon="Search" @click="reload">查询</el-button>
-        <div class="batch-bar">
+        <div v-if="canBatchSnapshots" class="batch-bar">
           <span v-if="selectedRows.length" class="batch-bar__count">已选 {{ selectedSubjectIds.length }} 人</span>
           <el-button
             type="primary"
@@ -51,7 +52,7 @@
         </div>
       </div>
 
-      <p class="batch-hint">
+      <p v-if="canBatchSnapshots" class="batch-hint">
         在「通过」列表选择测试档案。快照读取最新访视的 MMSE、CDR-SB，其余字段保留缺失。
       </p>
 
@@ -80,7 +81,7 @@
           row-key="id"
           @selection-change="onSelectionChange"
         >
-          <el-table-column type="selection" width="48" :selectable="canSelect" />
+          <el-table-column v-if="canBatchSnapshots" type="selection" width="48" :selectable="canSelect" />
           <el-table-column label="受试者" min-width="180">
             <template #default="{ row }">
               <span class="subject">{{ row.subjectAlias || '—' }}</span>
@@ -128,7 +129,7 @@
       </template>
     </DataCard>
 
-    <el-dialog v-model="batchOpen" title="批量生成测试快照" width="min(100%, 640px)" :close-on-click-modal="!batchRunning">
+    <el-dialog v-if="canBatchSnapshots" v-model="batchOpen" title="批量生成测试快照" width="min(100%, 640px)" :close-on-click-modal="!batchRunning">
       <div v-if="!batchResult" class="batch-confirm">
         <p>
           将从 {{ selectedSubjectIds.length }} 位受试者的最新访视生成测试快照。未采集变量保留为空。
@@ -206,15 +207,18 @@ import StatusTag from '@/components/common/StatusTag.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { listQualityChecks } from '@/api/qc.js'
 import { batchResearchSnapshots } from '@/api/research.js'
+import { useUserStore } from '@/stores/user.js'
 
 const route = useRoute()
+const user = useUserStore()
+const canBatchSnapshots = computed(() => user.hasRole(['RESEARCHER', 'ADMIN']))
 const items = ref([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
 const status = ref(String(route.query.status || '').toUpperCase())
 const keyword = ref('')
-const subjectFilter = ref('')
+const subjectFilter = ref(typeof route.query.subjectId === 'string' ? route.query.subjectId : '')
 const loading = ref(true)
 const error = ref('')
 const selectedRows = ref([])
