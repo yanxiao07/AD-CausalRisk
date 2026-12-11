@@ -10,6 +10,7 @@ import com.adcausalrisk.backend.subject.SubjectRepository;
 import com.adcausalrisk.backend.subject.entity.Subject;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.adcausalrisk.backend.research.ValidationPredictionFixture;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -65,7 +66,7 @@ class PatientConsentEnforcementTest {
     private List<Map<String, Object>> patientPermissions;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         auditIdFloor = jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) FROM audit_log", Long.class);
         Subject subject =
                 subjectRepository.save(
@@ -90,20 +91,8 @@ class PatientConsentEnforcementTest {
                     (project_code,user_id,member_role,active,added_by,added_at)
                 VALUES (?,?, 'RESEARCHER', TRUE, ?, CURRENT_TIMESTAMP)
                 """, PROJECT, researcherId, adminId);
-        String digest = "a".repeat(64);
-        jdbc.update("""
-                INSERT INTO research_table_snapshot
-                    (subject_id,authorized_user_id,request_json,wire_sha256,request_sha256,model_json,
-                     data_scope,input_sha256,context_sha256,doctor_handoff)
-                VALUES (?,?,'{}',?,?,'{}','CONSTRUCTED_VALIDATION',?,?,TRUE)
-                """, subjectId, doctorId, digest, digest, digest, digest);
-        Long snapshotId = jdbc.queryForObject(
-                "SELECT MAX(id) FROM research_table_snapshot WHERE subject_id=?", Long.class, subjectId);
-        jdbc.update("""
-                INSERT INTO validation_case_prediction
-                    (subject_id,artifact_sha256,snapshot_id,risk,input_sha256,clinical_use,created_at)
-                VALUES (?,?,?,?,?,FALSE,CURRENT_TIMESTAMP)
-                """, subjectId, digest, snapshotId, new java.math.BigDecimal("0.2"), digest);
+        var prediction = ValidationPredictionFixture.save(jdbc, objectMapper, subjectId, doctorId, "a".repeat(64));
+        ValidationPredictionFixture.index(jdbc, prediction);
         patientPermissions =
                 jdbc.queryForList(
                         "SELECT subject_id, permission_type FROM subject_permission WHERE user_id = ?",
@@ -130,6 +119,10 @@ class PatientConsentEnforcementTest {
                 + " (SELECT id FROM follow_up_plan WHERE subject_id = ?)", subjectId);
         jdbc.update("DELETE FROM follow_up_plan WHERE subject_id = ?", subjectId);
         jdbc.update("DELETE FROM patient_consent_record WHERE subject_id = ?", subjectId);
+        jdbc.update("""
+                DELETE FROM research_table_task WHERE snapshot_id IN (
+                    SELECT id FROM research_table_snapshot WHERE subject_id = ?)
+                """, subjectId);
         jdbc.update("DELETE FROM research_table_snapshot WHERE subject_id = ?", subjectId);
         jdbc.update("DELETE FROM research_project_member WHERE project_code = ?", PROJECT);
         jdbc.update("DELETE FROM research_project WHERE project_code = ?", PROJECT);

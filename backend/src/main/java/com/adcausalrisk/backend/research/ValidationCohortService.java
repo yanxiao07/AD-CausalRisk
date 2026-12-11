@@ -56,9 +56,9 @@ class ValidationCohortService {
             )
             AND EXISTS (
                 SELECT 1 FROM patient_consent_record consent
-                WHERE consent.subject_id=s.id AND consent.research_use=TRUE
+                WHERE consent.subject_id=e.subject_id AND consent.research_use=TRUE
                   AND consent.id=(SELECT latest.id FROM patient_consent_record latest
-                                  WHERE latest.subject_id=s.id
+                                  WHERE latest.subject_id=e.subject_id
                                   ORDER BY latest.recorded_at DESC, latest.id DESC LIMIT 1)
             )
             """;
@@ -66,64 +66,26 @@ class ValidationCohortService {
             FROM validation_cohort_enrollment e JOIN subject s ON e.subject_id=s.id
             WHERE e.researcher_id=? AND s.data_version LIKE 'care-%'
             """ + AUTHORIZATION_ALLOWS;
-    private static final String CASE_SOURCE = """
+    private static final String CASE_CANDIDATES = "SELECT " + ValidationPredictionIndex.SAVED_REPORT_COLUMNS + """
+            ,e.id,e.project_code,p.subject_id,p.artifact_sha256,p.input_sha256,p.risk,p.clinical_use,
+             f.outcome,f.observed_date,sub.sex,sub.data_version
             FROM validation_cohort_enrollment e
-            JOIN subject s ON s.id=e.subject_id
-            JOIN validation_case_prediction p ON p.subject_id=s.id
-            JOIN (
-                SELECT ranked.id
-                FROM (
-                    SELECT p2.id,
-                           ROW_NUMBER() OVER (
-                               PARTITION BY p2.subject_id,p2.artifact_sha256
-                               ORDER BY p2.created_at DESC,p2.id DESC) AS rn
-                    FROM validation_case_prediction p2
-                    WHERE p2.risk IS NOT NULL
-                ) ranked
-                WHERE ranked.rn=1
-            ) latest ON latest.id=p.id
-            JOIN research_table_snapshot ss ON ss.id=p.snapshot_id
-            LEFT JOIN validation_follow_up f ON f.subject_id=s.id
-            WHERE e.researcher_id=? AND s.data_version LIKE 'care-%'
+            JOIN subject sub ON sub.id=e.subject_id
+            JOIN validation_case_prediction p ON p.subject_id=sub.id
+            JOIN research_table_snapshot s ON s.id=p.snapshot_id AND s.subject_id=sub.id
+            JOIN research_table_task t ON t.snapshot_id=s.id
+            LEFT JOIN validation_follow_up f ON f.subject_id=sub.id
+            WHERE e.researcher_id=? AND sub.data_version LIKE 'care-%'
+              AND t.status='COMPLETED' AND t.result_json IS NOT NULL AND p.risk IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM validation_case_prediction other
+                              WHERE other.snapshot_id=p.snapshot_id AND other.id<>p.id)
             """ + AUTHORIZATION_ALLOWS;
-    /**
-     * One row per authorized subject, using the newest prediction across artifacts.
-     * The cohort table is subject-level; artifact-specific rows are still available
-     * through {@link #projectCases} for report generation and model comparison.
-     */
-    private static final String SUBJECT_CASE_SOURCE = """
-            FROM validation_cohort_enrollment e
-            JOIN subject s ON s.id=e.subject_id
-            JOIN validation_case_prediction p ON p.subject_id=s.id
-            JOIN (
-                SELECT ranked.id
-                FROM (
-                    SELECT p2.id,
-                           ROW_NUMBER() OVER (
-                               PARTITION BY p2.subject_id
-                               ORDER BY p2.created_at DESC,p2.id DESC) AS rn
-                    FROM validation_case_prediction p2
-                    WHERE p2.risk IS NOT NULL
-                ) ranked
-                WHERE ranked.rn=1
-            ) latest ON latest.id=p.id
-            JOIN research_table_snapshot ss ON ss.id=p.snapshot_id
-            LEFT JOIN validation_follow_up f ON f.subject_id=s.id
-            WHERE e.researcher_id=? AND s.data_version LIKE 'care-%'
-            """ + AUTHORIZATION_ALLOWS;
-    private static final String CASES = """
-            SELECT e.id,e.project_code,'COMPLETED' AS status,NULL AS result_json,
-                ss.request_json,ss.model_json,p.input_sha256,f.outcome,f.observed_date,
-                p.risk,p.clinical_use,s.sex,s.data_version
-            """ + CASE_SOURCE;
-    private static final String SUBJECT_CASES = """
-            SELECT e.id,e.project_code,'COMPLETED' AS status,NULL AS result_json,
-                ss.request_json,ss.model_json,p.input_sha256,f.outcome,f.observed_date,
-                p.risk,p.clinical_use,s.sex,s.data_version
-            """ + SUBJECT_CASE_SOURCE;
+    private static final String CANDIDATE_ORDER =
+            " ORDER BY e.project_code,e.granted_at,e.id,t.updated_at DESC,p.id DESC";
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
+    private final ValidationPredictionIndex predictionIndex;
     private final Clock clock;
     private final AuditService audit;
     private final PatientConsentService consents;
@@ -137,9 +99,10 @@ class ValidationCohortService {
 
     ValidationCohortService(JdbcTemplate jdbc, ObjectMapper json, Clock clock, AuditService audit,
                             PatientConsentService consents, ResearchProjectService projects,
-                            PlatformTransactionManager transactions) {
+                            ValidationPredictionIndex predictionIndex, PlatformTransactionManager transactions) {
         this.jdbc = jdbc;
         this.json = json;
+        this.predictionIndex = predictionIndex;
         this.clock = clock;
         this.audit = audit;
         this.consents = consents;
@@ -168,22 +131,14 @@ class ValidationCohortService {
     public PageResult<Case> cohort(AppUserPrincipal actor, int page) {
         requireRole(actor, "RESEARCHER");
         if (page < 1) throw invalid("页码须为正整数");
-        long total = jdbc.queryForObject("SELECT COUNT(*) FROM (" + SUBJECT_CASES + ") counted",
-                Long.class, actor.userId());
-        var cases = jdbc.query(SUBJECT_CASES + """
-                ORDER BY e.project_code,e.granted_at,e.id LIMIT ? OFFSET ?
-                """, this::projectCase, actor.userId(), PAGE_SIZE, (long) (page - 1) * PAGE_SIZE);
-        return new PageResult<>(cases, page, PAGE_SIZE, total);
+        var selection = selectCases("", false, (long) (page - 1) * PAGE_SIZE, PAGE_SIZE, true, actor.userId());
+        return new PageResult<>(selection.items(), page, PAGE_SIZE, selection.matched());
     }
 
-    /**
-     * Artifact-specific rows for report generation. A subject can legitimately have
-     * one row per model artifact here; the cohort UI must not use this method directly.
-     */
+    /** Artifact-specific rows for report generation and comparison. */
     List<Case> projectCases(AppUserPrincipal actor, String project, int limit) {
         requireRole(actor, "RESEARCHER");
-        return jdbc.query(CASES + " AND e.project_code=? ORDER BY e.id LIMIT ?",
-                this::projectCase, actor.userId(), project, limit);
+        return selectCases(" AND e.project_code=?", true, 0, limit, false, actor.userId(), project).items();
     }
 
     String latestFrozenVersion(String project, long researcherId) {
@@ -207,33 +162,59 @@ class ValidationCohortService {
 
     List<Case> frozenProjectCases(AppUserPrincipal actor, String project, String versionId, int limit) {
         requireRole(actor, "RESEARCHER");
-        return jdbc.query(CASES + """
+        return selectCases("""
                  AND e.project_code=? AND EXISTS (
                     SELECT 1 FROM research_cohort_case c
                     WHERE c.cohort_version_id=? AND c.enrollment_id=e.id)
-                 ORDER BY e.id LIMIT ?
-                """, this::projectCase, actor.userId(), project, versionId, limit);
+                """, true, 0, limit, false, actor.userId(), project, versionId).items();
     }
 
-    /**
-     * One row per subject for cohort construction and completeness calculations.
-     */
+    /** One row per subject for cohort construction and completeness calculations. */
     List<Case> projectSubjects(AppUserPrincipal actor, String project, int limit) {
         requireRole(actor, "RESEARCHER");
-        return jdbc.query(SUBJECT_CASES + " AND e.project_code=? ORDER BY e.id LIMIT ?",
-                this::projectCase, actor.userId(), project, limit);
+        return selectCases(" AND e.project_code=?", false, 0, limit, false, actor.userId(), project).items();
+    }
+
+    private record CaseSelection(List<Case> items, long matched) {}
+
+    private CaseSelection selectCases(String conditions, boolean perArtifact, long offset, int limit,
+                                      boolean countAll, Object... parameters) {
+        return jdbc.query(CASE_CANDIDATES + conditions + CANDIDATE_ORDER, rows -> {
+            List<Case> items = new ArrayList<>();
+            Set<String> selected = new HashSet<>();
+            String enrollment = null;
+            long matched = 0;
+            while (rows.next()) {
+                String id = rows.getString("id");
+                if (!id.equals(enrollment)) {
+                    enrollment = id;
+                    selected.clear();
+                }
+                String key = perArtifact ? rows.getString("artifact_sha256") : id;
+                if (selected.contains(key) || !predictionIndex.matchesSavedReport(rows)) continue;
+                selected.add(key);
+                // Validate before choosing the latest candidate, counting or applying the page limit.
+                if (matched++ >= offset && items.size() < limit) {
+                    items.add(projectCase(rows));
+                    if (!countAll && items.size() == limit) break;
+                }
+            }
+            return new CaseSelection(items, matched);
+        }, parameters);
     }
 
     public List<ScopeOption> scopes(AppUserPrincipal actor) {
         requireRole(actor, "RESEARCHER");
-        return jdbc.query("SELECT DISTINCT e.project_code,ss.model_json " + CASE_SOURCE
-                        + " ORDER BY e.project_code",
-                (row, i) -> {
-                    JsonNode model = node(row.getString("model_json"));
-                    return new ScopeOption(row.getString("project_code"), model.path("artifactSha256").asText(),
-                            modelLabel(model));
-                }, actor.userId()).stream().filter(option -> option.artifactSha256().matches("[a-f0-9]{64}")
-                        && option.model() != null).distinct().toList();
+        return jdbc.query(CASE_CANDIDATES + CANDIDATE_ORDER, rows -> {
+            Set<ScopeOption> options = new LinkedHashSet<>();
+            while (rows.next()) {
+                if (!predictionIndex.matchesSavedReport(rows)) continue;
+                JsonNode model = node(rows.getString("model_json"));
+                options.add(new ScopeOption(rows.getString("project_code"), rows.getString("artifact_sha256"),
+                        modelLabel(model)));
+            }
+            return List.copyOf(options);
+        }, actor.userId());
     }
 
     /**
@@ -425,8 +406,7 @@ class ValidationCohortService {
                 lossReason == null || lossReason.isBlank() ? null : lossReason, request.lastConfirmedDate());
     }
 
-    private Case projectCase(ResultSet row, int ignored) throws SQLException {
-        String status = row.getString("status");
+    private Case projectCase(ResultSet row) throws SQLException {
         LocalDate observedDate = row.getObject("observed_date", LocalDate.class);
         JsonNode request = node(row.getString("request_json"));
         JsonNode model = node(row.getString("model_json"));
@@ -442,7 +422,7 @@ class ValidationCohortService {
         Boolean clinicalUse = row.getObject("clinical_use") == null ? null : row.getBoolean("clinical_use");
         String sex = row.getString("sex");
         String dataVersion = row.getString("data_version");
-        return new Case(row.getString("id"), row.getString("project_code"), status == null ? "PENDING" : status,
+        return new Case(row.getString("id"), row.getString("project_code"), "COMPLETED",
                 index, horizon, risk, modelLabel(model), model.path("artifactSha256").asText(null),
                 clinicalUse, row.getString("input_sha256"), inputs,
                 observedDate, outcome24m(index, horizon, row.getString("outcome"), observedDate),

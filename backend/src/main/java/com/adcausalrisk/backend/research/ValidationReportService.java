@@ -191,6 +191,9 @@ class ValidationReportService {
                     "WAITING_FOR_INDEPENDENT_COMPARISON");
             var saved = transaction.execute(status -> {
                 requireGrants(actor, scope, ids);
+                if (!snapshot.equals(currentSnapshot(actor, scope))) {
+                    throw new BusinessException(ErrorCode.TASK_STATE_CONFLICT, "验证预测已变更，请重新生成报告");
+                }
                 Report replay = find(actor, scope, digest);
                 if (replay != null) return replay;
                 jdbc.update("""
