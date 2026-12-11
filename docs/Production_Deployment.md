@@ -9,7 +9,7 @@ identity, backup and monitoring standards.
 
 | Service | Image | Exposure | Purpose |
 |---|---|---|---|
-| `mysql` | `mysql:8.0` | internal `3306` | Business database, Flyway V1–V51 |
+| `mysql` | `mysql:8.0` | internal `3306` | Business database, Flyway V1–V54 |
 | `python-host` | `ad-causalrisk-python-host:local` | `127.0.0.1:16301` for local debugging | Dynamic research host, loads `Model_Manifest.json` + `final__logistic.joblib` |
 | `backend` | `ad-causalrisk-backend:local` | internal `8080` | Spring Boot API; also contains the Python runtime used by the validation-report calculator |
 | `frontend` | `ad-causalrisk-frontend:local` | host `${FRONTEND_PORT}` (default `80`) | Vue build served by Nginx; `/api/` is reverse-proxied to `backend:8080` |
@@ -17,11 +17,10 @@ identity, backup and monitoring standards.
 Only Nginx should be reachable from users. MySQL, the Java management port,
 and the research host must not be published to the Internet.
 
-The backend image includes Python 3.12 and `research_runtime` because
-`ValidationReportService` shells out to
-`.venv/bin/python -m research_runtime.cohort_validation`. Omitting that runtime
-would make report generation fail only in production, which is worse than a
-larger image.
+The backend image includes the system Python 3 interpreter for
+`/usr/bin/python3 -m research_runtime.cohort_validation`. The report
+calculator uses the standard library. The separate research host installs the
+locked model dependencies.
 
 ## Prerequisites
 
@@ -72,7 +71,7 @@ cohort predictions is supplied and verified.
    docker compose logs -f backend
    ```
 
-   The first start runs Flyway V1–V51. Do not run the backend against a
+   The first start runs Flyway V1–V54. Do not run the backend against a
    pre-existing schema with an unknown migration history.
 
 5. Open `http://localhost:${FRONTEND_PORT}` and change every seeded demo
@@ -185,38 +184,32 @@ docker compose exec -T mysql sh -c \
   > "backups/ad_causalrisk-$(date +%Y%m%d-%H%M%S).sql"
 ```
 
-PowerShell equivalent:
+PowerShell equivalent using the database client's file output and a byte-preserving copy:
 
 ```powershell
 New-Item -ItemType Directory -Force backups | Out-Null
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-docker compose exec -T mysql sh -c `
-  'exec mysqldump --single-transaction --routines --triggers -uroot -p"$MYSQL_ROOT_PASSWORD" ad_causalrisk' |
-  Set-Content -Encoding utf8 "backups/ad_causalrisk-$stamp.sql"
+$inside = "/tmp/adcr-$stamp.sql"
+docker compose exec -T mysql sh -c '
+  MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction --routines --triggers --no-tablespaces --set-gtid-purged=OFF --result-file="$2" "$1"
+' backup ad_causalrisk $inside
+if ($LASTEXITCODE -ne 0) { throw "MySQL dump failed" }
+docker compose cp "mysql:${inside}" "backups/adcr-$stamp.sql"
+if ($LASTEXITCODE -ne 0) { throw "MySQL dump copy failed" }
+Get-FileHash "backups/adcr-$stamp.sql" -Algorithm SHA256
 ```
 
-The password comes from the MySQL container's own environment, so the host
-shell does not need to load `.env` first. Encrypt it at rest, restrict access, and apply
-the hospital's retention policy. A file merely named `.sql` is not a backup
-until a restore has been tested.
+Use the Compose project's configured schema name in place of `ad_causalrisk`
+if it differs. Store the dump and its digest in the protected backup location.
 
-### Restore (maintenance window)
+### Restore rehearsal
 
-1. Stop frontend and backend so no writes land during restore.
-2. Take a safety dump of the current database.
-3. Recreate the database and load the dump.
-4. Start the backend and verify Flyway/Actuator, then the UI.
-5. Verify a sample patient, an audit row and a research task.
-
-```bash
-docker compose stop frontend backend
-docker compose exec -T mysql sh -c \
-  'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "DROP DATABASE IF EXISTS ad_causalrisk; CREATE DATABASE ad_causalrisk CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"'
-cat backups/ad_causalrisk-YYYYMMDD-HHMMSS.sql |
-  docker compose exec -T mysql sh -c \
-    'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" ad_causalrisk'
-docker compose start backend frontend
-```
+Restore a verified dump into a new schema on an isolated MySQL instance.
+Grant an instance-specific application account access to that schema and start
+the same application image against it. Confirm Flyway and the health endpoint,
+then read back a representative record, an audit event and a saved research
+report before changing any live database connection. For production recovery,
+use the deployment's approved maintenance window and cutover procedure.
 
 For large databases, use the MySQL data-volume snapshot instead of a logical
 dump, but quiesce writes first. Record an RPO/RTO target with the hospital and
