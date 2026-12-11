@@ -387,7 +387,7 @@
                 <div class="report-card__main">
                   <p class="report-card__time">{{ formatTime(item.createdAt) }}</p>
                   <p class="report-card__window">
-                    预测窗口 {{ item.predictionWindowMonths ?? '—' }} 个月
+                    预测窗口 {{ reportWindows[item.taskId] ?? '—' }} 个月
                   </p>
                   <p class="report-card__score">{{ formatScore(item) }}</p>
                   <div class="report-card__badges">
@@ -430,7 +430,8 @@
             description="建档、访视、评估、复核与随访事件会按时间汇总在这里。"
           />
 
-          <el-timeline v-else class="timeline">
+          <p v-if="reviewHistoryLoading" class="timeline__empty-hint" role="status">正在读取复核记录…</p>
+          <el-timeline v-if="timeline.length" class="timeline">
             <el-timeline-item
               v-for="event in timeline"
               :key="event.key"
@@ -878,13 +879,8 @@ import CareGapCard from '@/components/doctor/CareGapCard.vue'
 import DoctorValidationCandidateDialog from '@/components/doctor/DoctorValidationCandidateDialog.vue'
 import { CARE_WORKFLOW, CONSTRUCTED_VALIDATION, CONTROLLED_RESEARCH, researchScope, subjectResearchScope } from '@/utils/researchResults.js'
 import { getPatientOnboardingStatus, onboardingQualityLabel, requestPatientAccount } from '@/api/patientAccountRequests.js'
-import {
-  getAssessment,
-  getAssessmentReviews,
-  getAssessmentTaskInput,
-  listAssessments,
-  listAssessmentTasks
-} from '@/api/assessments.js'
+import { listAssessments, listAssessmentTasks } from '@/api/assessments.js'
+import { createArchiveHistory } from './archiveHistory.js'
 import { useUserStore } from '@/stores/user.js'
 import { useTableKeyboard } from '@/composables/useTableKeyboard.js'
 import { useEscapeToClose } from '@/composables/useEscapeToClose.js'
@@ -960,6 +956,7 @@ const correctionVisit = ref(null)
 const subjectCapabilities = ref(null)
 let capabilitiesRequest = 0
 let timelineRequest = 0
+let archiveHistory = null
 
 /**
  * 建档与新建/补录只对 ADMIN / RESEARCHER 开放（后端 SubjectAccessPolicy.canCreate）。
@@ -1149,7 +1146,14 @@ function onCorrectionSaved() {
 }
 
 // ---- 患者 360° 时间线 ----
-const timeline = ref([])
+const baseEvents = ref([])
+const reviewEvents = ref([])
+const reviewHistoryLoading = ref(false)
+const timeline = computed(() => [...baseEvents.value, ...reviewEvents.value].sort((a, b) => {
+  const timeA = Date.parse(a.at)
+  const timeB = Date.parse(b.at)
+  return (Number.isNaN(timeB) ? -Infinity : timeB) - (Number.isNaN(timeA) ? -Infinity : timeA)
+}))
 const timelineLoading = ref(false)
 const activeEvent = ref(null)
 const assessmentDetail = ref(null)
@@ -1164,14 +1168,13 @@ const researchLoading = ref(false)
 const researchError = ref('')
 const reportLibrary = ref([])
 const reportSort = ref('timeDesc')
-const reportDetailMap = ref({})
+const reportWindows = ref({})
 const previewOpen = ref(false)
 const previewItem = ref(null)
 const previewDetail = ref(null)
 const previewLoading = ref(false)
 /** 预测窗口来自任务输入快照（AgentResult 不含该字段） */
 const previewWindow = ref(null)
-const reportWindowMap = ref({})
 
 const RISK_RANK = { HIGH: 3, MEDIUM: 2, LOW: 1, UNAVAILABLE: 0 }
 
@@ -1286,7 +1289,7 @@ function openDrawer(row) {
     intakeOpen.value = false
     visits.value = []
     archiveFeatures.value = null
-    timeline.value = []
+    baseEvents.value = []
     followUps.value = []
     reportLibrary.value = []
   }
@@ -1334,6 +1337,7 @@ function researchCif(value) {
 
 watch([drawerTab, () => selected.value?.id, reportScope], ([tab]) => {
   if (tab === 'research') loadResearchArchive()
+  if (drawerOpen.value) loadArchiveTab(tab, archiveHistory)
 })
 
 // 关闭抽屉时清掉 URL 上的 subjectId
@@ -1342,6 +1346,9 @@ watch(drawerOpen, (open) => {
     researchSeq += 1
     capabilitiesRequest += 1
     timelineRequest += 1
+    archiveHistory = null
+    previewOpen.value = false
+    reviewHistoryLoading.value = false
     researchArchive.value = []
     researchError.value = ''
     drawerTab.value = 'overview'
@@ -1413,23 +1420,21 @@ function formatScore(item) {
   return value === null ? '不可用' : `${(value * 100).toFixed(1)}%`
 }
 
-/**
- * 打开抽屉时并发拉取全生命周期数据：
- *  - GET /api/subjects/{id}（基础信息 + 访视）
- *  - GET /api/assessments?subjectId=（评估历史）
- *  - GET /api/assessment-tasks?subjectId=（任务状态，用于评估事件）
- *  - GET /api/follow-ups?subjectId=（随访记录，契约的按受试者查询）
- *  - 每个评估的 GET /api/assessments/{id}/reviews（复核意见，最多并发 20 条）
- * 合并后按时间倒序渲染；任一接口失败只影响对应类型的事件。
- */
+// 首屏只读取基础档案与摘要。预测窗口和复核记录在对应标签可见时补齐。
 async function loadTimeline() {
   const subjectId = selected.value?.id
   if (!subjectId) return
   const sequence = ++timelineRequest
+  archiveHistory = null
+  reviewEvents.value = []
+  reportWindows.value = {}
+  reviewHistoryLoading.value = false
+  previewOpen.value = false
   timelineLoading.value = true
   followUpLoading.value = true
   activeEvent.value = null
   assessmentDetail.value = null
+  assessmentDetailLoading.value = false
   try {
     const [detailRes, assessRes, taskRes, followRes] = await Promise.allSettled([
       getSubjectDetail(subjectId),
@@ -1453,9 +1458,7 @@ async function loadTimeline() {
       assessRes.status === 'fulfilled' && Array.isArray(assessRes.value?.items)
         ? assessRes.value.items
         : []
-    // 报告库与生命周期共用同一份评估历史；窗口月份由详情异步补齐
-    reportLibrary.value = assessments.map((assessment) => ({ ...assessment }))
-    loadReportDetails(assessments, sequence)
+    reportLibrary.value = assessments
     const tasks =
       taskRes.status === 'fulfilled' && Array.isArray(taskRes.value?.items)
         ? taskRes.value.items
@@ -1467,6 +1470,7 @@ async function loadTimeline() {
 
     if (subject?.createdAt) {
       events.push({
+        key: 'SUBJECT-' + subject.id,
         type: 'SUBJECT',
         at: subject.createdAt,
         timeLabel: formatTime(subject.createdAt),
@@ -1480,6 +1484,7 @@ async function loadTimeline() {
 
     for (const visit of visits.value) {
       events.push({
+        key: 'VISIT-' + visit.id,
         type: 'VISIT',
         at: visit.visitDate,
         timeLabel: formatTime(visit.visitDate),
@@ -1502,6 +1507,7 @@ async function loadTimeline() {
       const task = taskById.get(assessment.taskId)
       const level = assessment.riskLevel || 'UNAVAILABLE'
       events.push({
+        key: 'ASSESSMENT-' + assessment.assessmentId,
         type: 'ASSESSMENT',
         at: assessment.createdAt,
         timeLabel: formatTime(assessment.createdAt),
@@ -1518,43 +1524,13 @@ async function loadTimeline() {
       })
     }
 
-    // 复核历史：每个评估一次请求，最多 20 个，失败忽略
-    const reviewTargets = assessments.slice(0, 20)
-    const reviewResults = await Promise.allSettled(
-      reviewTargets.map((assessment) => getAssessmentReviews(assessment.assessmentId))
-    )
-    if (sequence !== timelineRequest) return
-    reviewResults.forEach((result, index) => {
-      if (result.status !== 'fulfilled' || !Array.isArray(result.value)) return
-      const assessment = reviewTargets[index]
-      for (const review of result.value) {
-        if (!review?.reviewedAt) continue
-        events.push({
-          type: 'REVIEW',
-          at: review.reviewedAt,
-          timeLabel: formatTime(review.reviewedAt),
-          color: '#b37feb',
-          icon: ChatDotRound,
-          typeLabel: '复核',
-          summary: `复核 #${review.assessmentId ?? assessment?.assessmentId}：${reviewStatusLabel(
-            review.decision
-          )}`,
-          detail: review.comment ? String(review.comment).slice(0, 80) : '',
-          comment: review.comment,
-          statusLabel: reviewStatusLabel(review.decision),
-          statusType: review.decision,
-          reviewerName: review.reviewerName,
-          assessmentId: review.assessmentId ?? assessment?.assessmentId
-        })
-      }
-    })
-
     for (const followUp of followList) {
       const overdue =
         followUp.status === 'PLANNED' &&
         followUp.scheduledAt &&
         new Date(followUp.scheduledAt).getTime() < Date.now()
       events.push({
+        key: 'FOLLOWUP-' + followUp.id,
         type: 'FOLLOWUP',
         at: followUp.scheduledAt,
         timeLabel: formatTime(followUp.scheduledAt),
@@ -1569,18 +1545,13 @@ async function loadTimeline() {
       })
     }
 
-    events.sort((a, b) => {
-      const ta = new Date(a.at).getTime()
-      const tb = new Date(b.at).getTime()
-      if (Number.isNaN(ta) && Number.isNaN(tb)) return 0
-      if (Number.isNaN(ta)) return 1
-      if (Number.isNaN(tb)) return -1
-      return tb - ta
-    })
-    timeline.value = events.map((event, index) => ({ ...event, key: `${event.type}-${index}` }))
+    baseEvents.value = events
+    archiveHistory = createArchiveHistory(assessments)
+    loadArchiveTab(drawerTab.value, archiveHistory)
   } catch {
     if (sequence === timelineRequest) {
-      timeline.value = []
+      baseEvents.value = []
+      reportLibrary.value = []
       visits.value = []
       archiveFeatures.value = null
       followUps.value = []
@@ -1593,22 +1564,56 @@ async function loadTimeline() {
   }
 }
 
-function selectEvent(event) {
-  activeEvent.value = event
-  if (event.type === 'ASSESSMENT' && event.assessmentId) loadAssessmentDetail(event.assessmentId)
+async function loadArchiveTab(tab, history) {
+  if (!history) return
+  if (tab === 'reports') {
+    const windows = await history.windows()
+    if (archiveHistory === history) reportWindows.value = { ...reportWindows.value, ...windows }
+  } else if (tab === 'lifecycle') {
+    reviewHistoryLoading.value = true
+    try {
+      const reviews = await history.reviews()
+      if (archiveHistory !== history) return
+      reviewEvents.value = reviews.map(review => {
+        const label = reviewStatusLabel(review.decision)
+        return {
+          key: 'REVIEW-' + review.id,
+          type: 'REVIEW',
+          at: review.reviewedAt,
+          timeLabel: formatTime(review.reviewedAt),
+          color: '#b37feb',
+          icon: ChatDotRound,
+          typeLabel: '复核',
+          summary: `复核 #${review.assessmentId}：${label}`,
+          detail: review.comment ? String(review.comment).slice(0, 80) : '',
+          comment: review.comment,
+          statusLabel: label,
+          statusType: review.decision,
+          reviewerName: review.reviewerName,
+          assessmentId: review.assessmentId
+        }
+      })
+    } finally {
+      if (archiveHistory === history) reviewHistoryLoading.value = false
+    }
+  }
 }
 
-async function loadAssessmentDetail(assessmentId) {
+async function selectEvent(event) {
+  activeEvent.value = event
+  const history = archiveHistory
+  if (!history || event.type !== 'ASSESSMENT' || !event.assessmentId) return
+
+  const isCurrent = () => archiveHistory === history && activeEvent.value?.key === event.key
   assessmentDetailLoading.value = true
   assessmentDetail.value = null
   try {
-    const data = await getAssessment(assessmentId)
-    // 用户可能已经点了别的评估
-    if (activeEvent.value?.assessmentId === assessmentId) assessmentDetail.value = data
+    const detail = await history.detail(event.assessmentId)
+    if (isCurrent()) assessmentDetail.value = detail
   } catch {
-    assessmentDetail.value = null
+    if (isCurrent()) assessmentDetail.value = null
   } finally {
-    assessmentDetailLoading.value = false
+    if (isCurrent()) assessmentDetailLoading.value = false
   }
 }
 
@@ -1617,57 +1622,32 @@ function openReport(event) {
   if (id) router.push(`/reports/${id}`)
 }
 
-/** 逐个补齐报告库卡片需要的详情（含输入快照里的预测窗口），失败保持"—"。 */
-async function loadReportDetails(assessments, sequence) {
-  const targets = assessments.slice(0, 20)
-  if (!targets.length) return
-  const results = await Promise.allSettled(
-    targets.map(async (assessment) => {
-      const detail = await getAssessment(assessment.assessmentId)
-      const input = await getAssessmentTaskInput(assessment.taskId).catch(() => null)
-      return { detail, input }
-    })
-  )
-  if (sequence !== timelineRequest) return
-  results.forEach((result, index) => {
-    if (result.status !== 'fulfilled' || !result.value) return
-    const id = targets[index].assessmentId
-    const { detail, input } = result.value
-    if (detail) reportDetailMap.value[id] = detail
-    const windowValue = input?.request?.predictionWindowMonths ?? null
-    reportWindowMap.value[id] = windowValue
-    const row = reportLibrary.value.find((item) => item.assessmentId === id)
-    if (row) row.predictionWindowMonths = windowValue ?? undefined
-  })
-}
-
-/** 快速预览：优先用缓存详情，避免重复请求。 */
 async function openPreview(item) {
-  if (!item?.assessmentId) return
+  const history = archiveHistory
+  if (!history || !item?.assessmentId) return
+  const isCurrent = () => archiveHistory === history && previewOpen.value
+    && previewItem.value?.assessmentId === item.assessmentId
+
   previewItem.value = item
   previewOpen.value = true
   previewLoading.value = true
   previewDetail.value = null
   previewWindow.value = null
   try {
-    previewDetail.value =
-      reportDetailMap.value[item.assessmentId] || (await getAssessment(item.assessmentId))
-    if (previewDetail.value) reportDetailMap.value[item.assessmentId] = previewDetail.value
-    if (reportWindowMap.value[item.assessmentId] !== undefined) {
-      previewWindow.value = reportWindowMap.value[item.assessmentId]
-    } else if (previewDetail.value?.taskId) {
-      try {
-        const input = await getAssessmentTaskInput(previewDetail.value.taskId)
-        previewWindow.value = input?.request?.predictionWindowMonths ?? null
-        reportWindowMap.value[item.assessmentId] = previewWindow.value
-      } catch {
-        previewWindow.value = null
-      }
+    const detailRequest = history.detail(item.assessmentId)
+    const taskId = item.taskId || (await detailRequest)?.taskId
+    const [detail, window] = await Promise.all([
+      detailRequest, history.predictionWindow(taskId).catch(() => null)
+    ])
+    if (isCurrent()) {
+      previewDetail.value = detail
+      previewWindow.value = window
+      if (taskId) reportWindows.value[taskId] = window
     }
   } catch {
-    previewDetail.value = null
+    if (isCurrent()) previewDetail.value = null
   } finally {
-    previewLoading.value = false
+    if (isCurrent()) previewLoading.value = false
   }
 }
 

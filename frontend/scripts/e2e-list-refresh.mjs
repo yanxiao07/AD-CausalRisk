@@ -187,13 +187,14 @@ try {
 
   // 打开抽屉后再刷新，行数与唯一性保持不变
   await page.click('.el-table__body .el-table__row')
-  await page.waitForSelector('.assessment', { timeout: 15000 })
+  await page.waitForSelector('.el-drawer__body [role="tab"]', { visible: true, timeout: 15000 })
   await clickRefresh()
   await sleep(1000)
   const withDrawer = await page.evaluate(() => {
-    const rows = [...document.querySelectorAll('.el-table__body .el-table__row')]
+    const tables = [...document.querySelectorAll('.el-table')].filter(table => !table.closest('.el-drawer'))
+    const rows = tables.flatMap(table => [...table.querySelectorAll('.el-table__body .el-table__row')])
     const codes = rows.map((r) => r.querySelector('td')?.textContent.trim())
-    return { rows: rows.length, unique: new Set(codes).size, tables: document.querySelectorAll('.el-table').length }
+    return { rows: rows.length, unique: new Set(codes).size, tables: tables.length }
   })
   check(
     '抽屉打开时刷新仍然正常',
