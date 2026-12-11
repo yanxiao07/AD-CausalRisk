@@ -105,7 +105,7 @@ class PatientMemoFieldExtractionTest {
 
         assertThat(drafts).hasSize(1);
         assertThat(drafts.get(0).path("frontText").asText()).isEqualTo("我要避免做什么？");
-        assertThat(drafts.get(0).path("backText").asText()).isEqualTo("空腹吃这个药");
+        assertThat(drafts.get(0).path("backText").asText()).isEqualTo("不要空腹吃这个药");
     }
 
     @Test

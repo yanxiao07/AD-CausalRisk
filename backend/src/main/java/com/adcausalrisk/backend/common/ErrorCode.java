@@ -47,6 +47,8 @@ public enum ErrorCode {
     MEMO_VERSION_MISMATCH(400, HttpStatus.BAD_REQUEST, "内容已修改，请重新预览后再确认"),
 
     METHOD_NOT_ALLOWED(405, HttpStatus.METHOD_NOT_ALLOWED, "请求方法不被支持"),
+    CARD_REVIEW_STALE(409, HttpStatus.CONFLICT, "这张卡片已更新，请查看当前复习安排"),
+    CARD_NOT_DUE(409, HttpStatus.CONFLICT, "这张卡片还没到复习时间"),
     TASK_STATE_CONFLICT(409, HttpStatus.CONFLICT, "当前任务状态不支持此操作"),
 
     /** The user re-previewed a batch after consent/project/member evidence changed. */

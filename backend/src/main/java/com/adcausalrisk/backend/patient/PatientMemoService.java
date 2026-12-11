@@ -9,12 +9,14 @@ import com.adcausalrisk.backend.security.AppUserPrincipal;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -27,25 +29,29 @@ import java.util.UUID;
 @Service
 public class PatientMemoService {
 
+    private static final PageRequest DUE_QUEUE_PAGE = PageRequest.of(0, 20);
+
     private final PatientMemoRepository memoRepository;
     private final PatientFlashCardRepository cardRepository;
     private final PatientCardDraftPreviewRepository previewRepository;
     private final PatientSummaryService summary;
     private final MemoCardExtractor extractor;
     private final ObjectMapper json;
+    private final Clock clock;
 
     public PatientMemoService(PatientMemoRepository memoRepository,
                               PatientFlashCardRepository cardRepository,
                               PatientCardDraftPreviewRepository previewRepository,
                               PatientSummaryService summary,
                               MemoCardExtractor extractor,
-                              ObjectMapper json) {
+                              ObjectMapper json, Clock clock) {
         this.memoRepository = memoRepository;
         this.cardRepository = cardRepository;
         this.previewRepository = previewRepository;
         this.summary = summary;
         this.extractor = extractor;
         this.json = json;
+        this.clock = clock;
     }
 
     /**
@@ -129,44 +135,22 @@ public class PatientMemoService {
     }
 
     @Transactional(readOnly = true)
-    public List<PatientFlashCard> listCardsForMemo(Long memoId, AppUserPrincipal principal) {
+    public PatientMemo getMyMemo(Long memoId, AppUserPrincipal principal) {
         requirePatient(principal);
-        PatientMemo memo = memoRepository.findByIdAndUserId(memoId, principal.userId())
+        return memoRepository.findByIdAndUserId(memoId, principal.userId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR, "备忘不存在"));
-        return cardRepository.findByMemoIdOrderByCreatedAtAsc(memo.getId());
     }
 
-    /**
-     * The spaced-repetition queue: only cards whose {@code nextReviewAt} has arrived, scoped to the
-     * memos this patient owns. The review page consumes this queue instead of walking every card
-     * of a memo, so a card answered today does not reappear until its interval elapses.
-     */
+    @Transactional(readOnly = true)
+    public List<PatientFlashCard> listCardsForMemo(Long memoId, AppUserPrincipal principal) {
+        PatientMemo memo = getMyMemo(memoId, principal);
+        return cardRepository.findByMemoIdOrderByCreatedAtAscIdAsc(memo.getId());
+    }
+
     @Transactional(readOnly = true)
     public List<PatientFlashCard> dueCardsForPatient(AppUserPrincipal principal) {
         requirePatient(principal);
-        List<Long> memoIds = memoRepository.findByUserIdOrderByCreatedAtDesc(principal.userId()).stream()
-                .map(PatientMemo::getId)
-                .toList();
-        if (memoIds.isEmpty()) {
-            return List.of();
-        }
-        Instant now = Instant.now();
-        return cardRepository.findDueByMemoIds(memoIds, now).stream()
-                .sorted((a, b) -> {
-                    int stateCmp = stateOrder(a.getCardState()) - stateOrder(b.getCardState());
-                    if (stateCmp != 0) return stateCmp;
-                    return a.getNextReviewAt().compareTo(b.getNextReviewAt());
-                })
-                .limit(20)
-                .toList();
-    }
-
-    private static int stateOrder(PatientFlashCard.CardState s) {
-        return switch (s) {
-            case NEW -> 0;
-            case REVIEW -> 1;
-            case MASTERED -> 2;
-        };
+        return cardRepository.findDueForUser(principal.userId(), clock.instant(), DUE_QUEUE_PAGE);
     }
 
     @Transactional
@@ -204,7 +188,7 @@ public class PatientMemoService {
      * <p>{@code previewed} 只是可选的核对：调用方带上它时，必须与服务端绑定的批次逐条一致，
      * 不一致直接拒绝（400），不会用它覆盖服务端的那批。
      *
-     * <p>不带 {@code previewId} 也不带草稿时，沿用原有行为：按当前原文抽取。
+     * <p>不带 {@code previewId} 也不带草稿时，回读已有卡片或按当前原文首次生成。
      */
     @Transactional
     public List<PatientFlashCard> generateCardsForMemo(Long memoId, AppUserPrincipal principal,
@@ -217,26 +201,40 @@ public class PatientMemoService {
             throw new BusinessException(ErrorCode.MEMO_VERSION_MISMATCH,
                     "备忘原文已修改，请重新预览卡片后再确认");
         }
-        List<MemoCardExtractor.Draft> facts;
-        if (previewId != null && !previewId.isBlank()) {
-            facts = boundPreview(previewId, memoId, principal, memo.getContent(), previewed);
-        } else if (previewed != null && !previewed.isEmpty()) {
-            throw new BusinessException(ErrorCode.VALIDATION_ERROR,
-                    "确认卡片必须带上预览标识 previewId，请重新预览后再确认");
-        } else {
-            facts = extractor.extract(memo.getContent());
+        List<PatientFlashCard> current = cardRepository.findByMemoIdOrderByCreatedAtAscIdAsc(memoId);
+        if (previewId == null || previewId.isBlank()) {
+            if (previewed != null && !previewed.isEmpty()) {
+                throw new BusinessException(ErrorCode.VALIDATION_ERROR,
+                        "确认卡片必须带上预览标识 previewId，请重新预览后再确认");
+            }
+            if (!current.isEmpty()) return current;
+            return replaceCards(memoId, extractor.extract(memo.getContent()));
         }
-        cardRepository.deleteByMemoId(memoId);
+        var bound = boundPreview(previewId, memoId, principal, memo.getContent(), previewed);
+        if (bound.preview().isPublished()) return current;
+        List<PatientFlashCard> published = sameCardTexts(current, bound.drafts())
+                ? current : replaceCards(memoId, bound.drafts());
+        bound.preview().markPublished();
+        return published;
+    }
 
-        List<PatientFlashCard> created = new ArrayList<>();
-        for (MemoCardExtractor.Draft draft : facts) {
-            created.add(cardRepository.saveAndFlush(
-                    new PatientFlashCard(memoId, draft.frontText(), draft.backText())));
-        }
-        if (created.isEmpty()) {
+    private List<PatientFlashCard> replaceCards(Long memoId, List<MemoCardExtractor.Draft> facts) {
+        if (facts.isEmpty()) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "未能从这段备忘中提取出可复习的内容，请改写后再试");
         }
-        return created;
+        cardRepository.deleteByMemoId(memoId);
+        Instant now = clock.instant();
+        return cardRepository.saveAll(facts.stream()
+                .map(draft -> new PatientFlashCard(memoId, draft.frontText(), draft.backText(), now)).toList());
+    }
+
+    private static boolean sameCardTexts(List<PatientFlashCard> cards, List<MemoCardExtractor.Draft> drafts) {
+        if (cards.size() != drafts.size()) return false;
+        for (int index = 0; index < cards.size(); index++) {
+            if (!cards.get(index).getFrontText().equals(drafts.get(index).frontText())
+                    || !cards.get(index).getBackText().equals(drafts.get(index).backText())) return false;
+        }
+        return true;
     }
 
     /**
@@ -246,7 +244,7 @@ public class PatientMemoService {
      * 往这条备忘里发卡）；绑定时的原文版本必须仍是当前版本（否则出处已经不成立）；
      * 调用方若附带了草稿，必须与绑定的那批逐条一致。
      */
-    private List<MemoCardExtractor.Draft> boundPreview(String previewId, Long memoId,
+    private BoundPreview boundPreview(String previewId, Long memoId,
                                                        AppUserPrincipal principal, String content,
                                                        List<MemoCardExtractor.Draft> submitted) {
         PatientCardDraftPreview bound = previewRepository
@@ -257,6 +255,9 @@ public class PatientMemoService {
             throw new BusinessException(ErrorCode.MEMO_VERSION_MISMATCH,
                     "备忘原文已修改，请重新预览卡片后再确认");
         }
+        if (bound.isLegacyPreview()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "预览早于卡片版本升级，请重新预览后再确认");
+        }
         List<MemoCardExtractor.Draft> drafts = readBoundDrafts(bound.getDraftsJson());
         if (drafts.isEmpty()) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
@@ -266,8 +267,10 @@ public class PatientMemoService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
                     "确认的卡片与预览页展示的不一致，请重新预览后再确认");
         }
-        return drafts;
+        return new BoundPreview(bound, drafts);
     }
+
+    private record BoundPreview(PatientCardDraftPreview preview, List<MemoCardExtractor.Draft> drafts) {}
 
     /** 提交的草稿必须与服务端绑定的批次逐条一致：条数、正反面、出处都不能变。 */
     private static boolean sameDrafts(List<MemoCardExtractor.Draft> submitted,
@@ -338,8 +341,7 @@ public class PatientMemoService {
     @Transactional
     public CardDrafts draftCardsForMemo(Long memoId, AppUserPrincipal principal) {
         requirePatient(principal);
-        PatientMemo memo = memoRepository.findByIdAndUserId(memoId, principal.userId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR, "备忘不存在"));
+        PatientMemo memo = lockOwnedMemo(memoId, principal);
         List<MemoCardExtractor.Draft> facts = extractor.extract(memo.getContent());
         if (facts.isEmpty()) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
@@ -371,25 +373,29 @@ public class PatientMemoService {
     public PatientFlashCard editCard(Long memoId, Long cardId, String frontText, String backText,
                                       AppUserPrincipal principal) {
         requirePatient(principal);
-        PatientMemo memo = memoRepository.findByIdAndUserId(memoId, principal.userId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR, "备忘不存在"));
+        PatientMemo memo = lockOwnedMemo(memoId, principal);
         PatientFlashCard card = cardRepository.findByIdAndMemoId(cardId, memo.getId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR, "卡片不存在"));
-        card.editTexts(frontText, backText);
+        card.editTexts(frontText, backText, clock.instant());
         return cardRepository.saveAndFlush(card);
     }
 
     @Transactional
-    public PatientFlashCard reviewCard(Long memoId, Long cardId, String action, AppUserPrincipal principal) {
+    public PatientFlashCard reviewCard(Long memoId, Long cardId, String action, long reviewVersion,
+                                       AppUserPrincipal principal) {
         requirePatient(principal);
-        PatientMemo memo = memoRepository.findByIdAndUserId(memoId, principal.userId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR, "备忘不存在"));
+        PatientMemo memo = lockOwnedMemo(memoId, principal);
         PatientFlashCard card = cardRepository.findByIdAndMemoId(cardId, memo.getId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR, "卡片不存在"));
 
+        if (card.getReviewVersion() != reviewVersion) {
+            throw new BusinessException(ErrorCode.CARD_REVIEW_STALE);
+        }
+        Instant now = clock.instant();
+        if (!card.isDue(now)) throw new BusinessException(ErrorCode.CARD_NOT_DUE);
         switch (Objects.toString(action, "")) {
-            case "GOT_IT", "OK" -> card.recordReview();
-            case "AGAIN", "RETRY" -> card.resetForRetry();
+            case "GOT_IT", "OK" -> card.recordReview(now);
+            case "AGAIN", "RETRY" -> card.resetForRetry(now);
             default -> throw new BusinessException(ErrorCode.VALIDATION_ERROR,
                     "action 仅支持 GOT_IT / AGAIN");
         }
@@ -399,8 +405,7 @@ public class PatientMemoService {
     @Transactional
     public void deleteCard(Long memoId, Long cardId, AppUserPrincipal principal) {
         requirePatient(principal);
-        PatientMemo memo = memoRepository.findByIdAndUserId(memoId, principal.userId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR, "备忘不存在"));
+        PatientMemo memo = lockOwnedMemo(memoId, principal);
         PatientFlashCard card = cardRepository.findByIdAndMemoId(cardId, memo.getId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_ERROR, "卡片不存在"));
         cardRepository.delete(card);

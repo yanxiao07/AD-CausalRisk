@@ -50,6 +50,14 @@ export function getMyMemos() {
   return request.get('/patients/me/memos')
 }
 
+export function getMyMemo(memoId) {
+  return request.get(`/patients/me/memos/${memoId}`)
+}
+
+export function getMyMemoSummary() {
+  return request.get('/patients/me/memos/summary')
+}
+
 export function createMemo(content) {
   return request.post('/patients/me/memos', { content })
 }
@@ -91,8 +99,8 @@ export function getDueCards() {
   return request.get('/patients/me/flash-cards/due')
 }
 
-export function reviewCard(memoId, cardId, action) {
-  return request.post(`/patients/me/memos/${memoId}/cards/${cardId}/review`, { action })
+export function reviewCard(memoId, cardId, action, reviewVersion) {
+  return request.post(`/patients/me/memos/${memoId}/cards/${cardId}/review`, { action, reviewVersion })
 }
 
 export function editCard(memoId, cardId, frontText, backText) {

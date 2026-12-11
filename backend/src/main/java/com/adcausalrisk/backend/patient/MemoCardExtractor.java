@@ -109,6 +109,13 @@ class MemoCardExtractor {
      */
     private static final Pattern CONDITION_CUE = Pattern.compile("如果|要是|一旦|假如|万一|若|的话");
 
+    // These constructions can qualify or replace neighbouring clauses. Preserve the whole note.
+    private static final Pattern CONTEXT_DEPENDENT = Pattern.compile(
+            "只有|除非|否则|除外|仅当|前提是|才可以|才允许|改成|改为|改到|改期|改在|改去|调整至|调整到|变更为|取消|延期|提前到|推迟|更正|原定|原计划|不再|作废");
+    private static final Pattern NEGATIVE_CUE = Pattern.compile(
+            "不要|别|不能|不可以|禁止|避免|忌|不用|无需|请勿|切勿|不可|不得|不必|不准|不许");
+    private static final Pattern STRONG_BREAK = Pattern.compile("[;；\\n]");
+
     /** 提醒句：「别忘记带伞」「记得带医保卡」语义是「要带」，不是否定。 */
     private static final Pattern REMINDER =
             Pattern.compile("^(?:别(?:忘记|忘了)|不要忘记|记得|记住)(?:要)?(.{1,40})$");
@@ -204,8 +211,21 @@ class MemoCardExtractor {
         if (content == null || content.isBlank()) {
             return results;
         }
+        String trimmed = content.trim();
+        String[] sentences = SENTENCE_SPLIT.split(trimmed);
+        if (CONTEXT_DEPENDENT.matcher(trimmed).find()
+                || (hasConditionCue(trimmed) && STRONG_BREAK.matcher(trimmed).find())) {
+            return List.of(fallback(trimmed));
+        }
+        // A condition without its action may qualify the following sentence.
+        for (int index = 0; index < sentences.length - 1; index++) {
+            String sentence = sentences[index].trim();
+            if (hasConditionCue(sentence) && fromCondition(sentence) == null && fromConditionClause(sentence) == null) {
+                return List.of(fallback(trimmed));
+            }
+        }
         Set<String> seen = new LinkedHashSet<>();
-        for (String rawSentence : SENTENCE_SPLIT.split(content)) {
+        for (String rawSentence : sentences) {
             String sentence = rawSentence.trim();
             if (sentence.length() < 2) {
                 continue;
@@ -230,6 +250,13 @@ class MemoCardExtractor {
                 }
                 continue;
             }
+            if (NEGATIVE_CUE.matcher(sentence).find()
+                    && (CLAUSE_SPLIT.matcher(sentence).find()
+                        || (fromReminder(sentence) == null && fromNegation(sentence) == null))) {
+                addIfNew(results, seen, fallback(sentence));
+                if (results.size() >= MAX_CARDS) break;
+                continue;
+            }
             for (String rawClause : CLAUSE_SPLIT.split(sentence)) {
                 String clause = rawClause.trim();
                 if (clause.length() < 2) {
@@ -243,11 +270,7 @@ class MemoCardExtractor {
         }
 
         if (results.isEmpty()) {
-            String trimmed = content.trim();
-            if (!trimmed.isBlank()) {
-                requireCardFits(trimmed);
-                results.add(new Draft(WHOLE_SENTENCE_QUESTION, trimmed, cap(trimmed, MAX_SOURCE)));
-            }
+            results.add(fallback(trimmed));
         }
         return results;
     }
@@ -384,8 +407,8 @@ class MemoCardExtractor {
         if (!m.matches()) return null;
         String action = m.group(1).trim();
         if (action.isBlank() || containsQuestionWord(action)) return null;
-        // 问句必须带否定语义，否则「不要空腹吃」会被复习成「空腹吃」。
-        return new Draft("我要避免做什么？", action, cap(clause, MAX_SOURCE));
+        // 翻到背面时仍展示完整的否定句，包括「再」等时间限制。
+        return new Draft("我要避免做什么？", clause, cap(clause, MAX_SOURCE));
     }
 
     private Draft fromPlace(String clause) {
