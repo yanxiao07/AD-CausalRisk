@@ -43,11 +43,15 @@ public class ResearchEvidenceService {
                     new Report("performance-monitor", "性能监测与未知结局界限", "Performance_Monitoring.md"),
                     new Report("lifecycle-monitor", "统一生命周期监测与隐私门槛", "Lifecycle_Monitoring.md"));
 
-    public ResearchEvidenceService(@Value("${research.artifacts-root:}") String root) {
+    private final ResearchExperimentPackages packages;
+
+    public ResearchEvidenceService(@Value("${research.artifacts-root:}") String root,
+                                   ResearchExperimentPackages packages) {
+        this.packages = packages;
         artifactsRoot = root.isBlank() ? null : Path.of(root).toAbsolutePath().normalize();
     }
 
-    private static void authorize(AppUserPrincipal user) {
+    static void authorize(AppUserPrincipal user) {
         if (user.roleCodes().contains("PATIENT")
                 || user.roleCodes().stream()
                         .noneMatch(r -> r.equals("ADMIN") || r.equals("RESEARCHER")))
@@ -115,6 +119,8 @@ public class ResearchEvidenceService {
                 models,
                 "reports",
                 REPORTS.stream().map(r -> report(r, false)).toList(),
+                "experimentConfigs",
+                packages.catalog(),
                 "predictionAdmission",
                 "NO_GO_INDEPENDENT_EVIDENCE_INCOMPLETE",
                 "monitoringAdmission",

@@ -49,9 +49,11 @@ python_service/deepagent_contract.py负责输入校验和四阶段编排 demo_sc
 
 联调时从同一提交取得服务源码、契约和示例 避免混用不同版本。
 
-Java 业务接口见 [OpenAPI](../contracts/java-business.target.openapi.json)，共 **184 个操作**，含责任医生交接、患者说明模板与发布、七变量测试快照、研究项目与授权、批次验证预览/登记、冻结队列、双模型比较、验证病例流转、医生工作台/care gap、患者主索引、通知、审计 payload、数据更正、到期授权与批量随访。V42 以 `validation_case_prediction` 保存同一档案、不同 artifact 的预测，使比较接口读取同一冻结病例集。患者结果由 Java 过滤，研究任务复核和患者说明发布分别记录。成功 Envelope 和 Python AgentResult 格式不同。
+Java 业务接口见 [OpenAPI](../contracts/java-business.target.openapi.json)，共 **185 个操作**，含责任医生交接、患者说明模板与发布、七变量测试快照、研究项目与授权、批次验证预览/登记、冻结队列、双模型比较、验证病例流转、医生工作台/care gap、患者主索引、通知、审计 payload、数据更正、到期授权与批量随访。V42 以 `validation_case_prediction` 保存同一档案、不同 artifact 的预测，使比较接口读取同一冻结病例集。患者结果由 Java 过滤，研究任务复核和患者说明发布分别记录。成功 Envelope 和 Python AgentResult 格式不同。
 
-`GET /api/research/table-assessment-tasks/reports/{id}/validation-index` 沿用报告权限，返回 `INDEXED`、`PENDING`、`REVIEW_REQUIRED` 或 `NOT_APPLICABLE`。Java 启动和定时扫描阶段分批补齐缺失索引，按保存的报告与冻结快照核对请求、模型及输入绑定，沿用报告完成时间。绑定不符或已有索引冲突时保留原记录供核对。索引写入与修复无需调用模型宿主，验证病例进入队列仍按项目、授权及纳入条件办理。
+证据目录的 `experimentConfigs` 列出表格和图配置的发布状态以及可用包的 SHA-256。授权研究员或管理员可从 `GET /api/research/evidence/experiment-configs/{kind}` 下载（`table` 或 `graph`）。响应带固定附件名、`X-Content-SHA256` 和 `Cache-Control: no-store`。未登录、角色受限及包完整性失败分别返回 401、403 和 503。Java 记录成功下载审计，配置包不改变研究执行许可。
+
+`GET /api/research/table-assessment-tasks/reports/{id}/validation-index` 沿用报告权限，返回 `INDEXED`、`PENDING`、`REVIEW_REQUIRED` 或 `NOT_APPLICABLE`。Java 启动和定时扫描阶段分批补齐缺失索引，按保存的报告与冻结快照核对请求、模型及输入绑定，沿用报告完成时间。绑定不符或已有索引冲突时保留原记录供核对。索引写入、修复和读侧校验均无需调用模型宿主。研究队列、项目范围、冻结队列和新验证报告只使用与完成报告及冻结快照一致的唯一索引，再在合格记录中选最新预测。冲突、重复或缺少可验证报告的索引不参与筛选、分页计数或统计。新报告保存前按相同规则重核病例快照，内容变化时返回任务状态冲突。已有完成报告与冲突记录保留供追溯；当前报告查询仍按当前合格样本匹配，历史报告内容不自动更新。
 
 动态研究宿主支持带 Bearer 身份的 `GET /api/research-table/v1/models` 返回启动时核验通过且已加载的模型规格、类型、清单和模型文件摘要。该路由不启动推理 不读取档案和快照。Java 管理员调用 `/api/system/research-models` 将宿主回应与仓库记录对应。早期宿主没有此路由时回报 `UNSUPPORTED`。
 

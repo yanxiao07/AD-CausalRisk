@@ -7,14 +7,14 @@
       :terms="['quality', 'testSnapshot', 'dataVersion']"
     >
       <template #extra>
-        <el-radio-group v-model="status" size="small" @change="reload">
+        <el-radio-group v-model="status" size="small" @change="applyFilters">
           <el-radio-button value="ISSUES">有异常</el-radio-button>
           <el-radio-button value="BLOCKED">被阻断</el-radio-button>
           <el-radio-button value="WARN">需关注</el-radio-button>
           <el-radio-button value="PASS">通过</el-radio-button>
           <el-radio-button value="">全部</el-radio-button>
         </el-radio-group>
-        <el-button :icon="Refresh" @click="reload">刷新</el-button>
+        <el-button :icon="Refresh" @click="applyFilters">刷新</el-button>
       </template>
     </PageHeader>
 
@@ -26,8 +26,8 @@
           size="small"
           clearable
           placeholder="档案编号 / 别名关键词"
-          @keyup.enter="reload"
-          @clear="reload"
+          @keyup.enter="applyFilters"
+          @clear="applyFilters"
         />
         <el-input
           v-model="subjectFilter"
@@ -35,10 +35,10 @@
           size="small"
           clearable
           placeholder="受试者 ID"
-          @keyup.enter="reload"
-          @clear="reload"
+          @keyup.enter="applyFilters"
+          @clear="applyFilters"
         />
-        <el-button size="small" :icon="Search" @click="reload">查询</el-button>
+        <el-button size="small" :icon="Search" @click="applyFilters">查询</el-button>
         <div v-if="canBatchSnapshots" class="batch-bar">
           <span v-if="selectedRows.length" class="batch-bar__count">已选 {{ selectedSubjectIds.length }} 人</span>
           <el-button
@@ -118,12 +118,12 @@
 
         <div class="pager">
           <el-pagination
-            v-model:current-page="page"
+            :current-page="page"
             :page-size="pageSize"
             :total="total"
             layout="total, prev, pager, next"
             background
-            @current-change="load"
+            @current-change="changePage"
           />
         </div>
       </template>
@@ -184,7 +184,7 @@
 
       <template #footer>
         <el-button v-if="batchResult" @click="closeBatch">关闭</el-button>
-        <el-button v-if="batchResult" type="primary" @click="reload">刷新列表</el-button>
+        <el-button v-if="batchResult" type="primary" @click="applyFilters">刷新列表</el-button>
         <template v-else>
           <el-button :disabled="batchRunning" @click="batchOpen = false">取消</el-button>
           <el-button type="primary" :loading="batchRunning" @click="runBatch">
@@ -197,8 +197,8 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Checked, Refresh, Search, WarningFilled } from '@element-plus/icons-vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -210,15 +210,16 @@ import { batchResearchSnapshots } from '@/api/research.js'
 import { useUserStore } from '@/stores/user.js'
 
 const route = useRoute()
+const router = useRouter()
 const user = useUserStore()
 const canBatchSnapshots = computed(() => user.hasRole(['RESEARCHER', 'ADMIN']))
 const items = ref([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
-const status = ref(String(route.query.status || '').toUpperCase())
+const status = ref('')
 const keyword = ref('')
-const subjectFilter = ref(typeof route.query.subjectId === 'string' ? route.query.subjectId : '')
+const subjectFilter = ref('')
 const loading = ref(true)
 const error = ref('')
 const selectedRows = ref([])
@@ -308,9 +309,9 @@ async function load() {
   error.value = ''
   try {
     const data = await listQualityChecks({
-      status: status.value || undefined,
+      status: queryStatus(route.query.status) || undefined,
       keyword: keyword.value.trim() || undefined,
-      subjectId: subjectFilter.value.trim() || undefined,
+      subjectId: querySubjectId(route.query.subjectId) || undefined,
       page: page.value,
       pageSize: pageSize.value
     })
@@ -327,12 +328,47 @@ async function load() {
   }
 }
 
+function queryStatus(value) {
+  return typeof value === 'string' ? value.toUpperCase() : ''
+}
+
+function querySubjectId(value) {
+  if (typeof value !== 'string') return ''
+  const id = Number(value)
+  return Number.isInteger(id) && id > 0 ? String(id) : ''
+}
+
 function reload() {
   page.value = 1
   load()
 }
 
-onMounted(load)
+function changePage(nextPage) {
+  if (nextPage === page.value) return
+  page.value = nextPage
+  load()
+}
+
+function applyFilters() {
+  const nextStatus = status.value || undefined
+  const nextSubject = querySubjectId(subjectFilter.value) || undefined
+  if (route.query.status === nextStatus && route.query.subjectId === nextSubject) {
+    subjectFilter.value = nextSubject || ''
+    reload()
+    return
+  }
+  return router.push({
+    name: 'QcList',
+    query: { ...route.query, status: nextStatus, subjectId: nextSubject }
+  })
+}
+
+watch([() => route.query.status, () => route.query.subjectId], ([nextStatus, nextSubject]) => {
+  if (route.name !== 'QcList') return
+  status.value = queryStatus(nextStatus)
+  subjectFilter.value = querySubjectId(nextSubject)
+  reload()
+}, { immediate: true })
 </script>
 
 <style scoped>

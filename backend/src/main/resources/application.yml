@@ -69,6 +69,10 @@ app:
     dir: ${ADCR_MODEL_REPOSITORY_DIR:runtime/model-repository}
 
 research:
+  experiment-config:
+    directory: ${RESEARCH_EXPERIMENT_CONFIG_DIR:}
+    table-sha256: ${RESEARCH_EXPERIMENT_CONFIG_TABLE_SHA256:}
+    graph-sha256: ${RESEARCH_EXPERIMENT_CONFIG_GRAPH_SHA256:}
   task:
     executor-id: ${RESEARCH_TASK_EXECUTOR_ID:local}
     # The host may legitimately take up to 600s (host read timeout). Keep a wide margin so a

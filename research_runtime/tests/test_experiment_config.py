@@ -2,6 +2,10 @@
 from copy import deepcopy
 import hashlib
 import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 from research_runtime.experiment_config import (
@@ -31,6 +35,48 @@ class ExperimentConfigTests(unittest.TestCase):
                 self.assertIs(out['executionAuthorized'],False)
                 self.assertIs(out['clinicalUse'],False)
                 self.assertEqual(out['purpose'],'REPRODUCIBILITY_METADATA_ONLY')
+
+    def test_cli_exchanges_table_and_graph_files_without_site_packages(self):
+        from research_runtime.examples.graph_experiment_config_constructed import constructed_selection
+
+        command = [sys.executable, '-B', '-S', '-m', 'research_runtime.experiment_config_cli']
+
+        def run(*args):
+            return subprocess.run(command + list(map(str, args)), capture_output=True, text=True, timeout=15)
+
+        with TemporaryDirectory() as directory:
+            selection_file = Path(directory) / 'selection.json'
+            package = Path(directory) / 'package.json'
+            for selected in (selection(), constructed_selection()):
+                with self.subTest(family=selected['family']):
+                    selection_file.write_text(json.dumps(selected), encoding='utf-8')
+                    exported = run('export', selection_file, package)
+                    self.assertEqual(exported.returncode, 0, exported.stderr)
+                    receipt = json.loads(exported.stdout)
+                    original = package.read_bytes()
+                    self.assertEqual(original, export_experiment_config(selected))
+                    self.assertFalse(receipt['executionAuthorized'])
+                    self.assertFalse(receipt['clinicalUse'])
+
+                    received = run('verify', package, '--sha256', receipt['sha256'])
+                    self.assertEqual(received.returncode, 0, received.stderr)
+                    self.assertEqual(json.loads(received.stdout)['status'], 'VERIFIED')
+
+                    refused_overwrite = run('export', selection_file, package)
+                    self.assertEqual(refused_overwrite.returncode, 1)
+                    self.assertEqual(package.read_bytes(), original)
+
+                    package.write_bytes(original + b' ')
+                    tampered = run('verify', package, '--sha256', receipt['sha256'])
+                    self.assertEqual(tampered.returncode, 1)
+                    self.assertEqual(json.loads(tampered.stderr)['errorCode'], 'CONFIG_HASH_MISMATCH')
+                    package.unlink()
+
+            selection_file.write_text('{"clinicalUse":false,"clinicalUse":true}', encoding='utf-8')
+            refused = run('export', selection_file, package)
+            self.assertEqual(refused.returncode, 1)
+            self.assertEqual(json.loads(refused.stderr)['errorCode'], 'CONFIG_DUPLICATE_KEY')
+            self.assertFalse(package.exists())
 
     def test_nested_key_order_does_not_change_export(self):
         s=selection();reversed_selection=dict(reversed(list(s.items())))

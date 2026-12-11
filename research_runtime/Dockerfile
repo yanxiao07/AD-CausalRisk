@@ -15,6 +15,7 @@ RUN pip install --no-cache-dir -r /tmp/requirements.lock \
 
 COPY research_runtime /app/research_runtime
 COPY python_service /app/python_service
+COPY adni_algorithm_candidates.py /app/adni_algorithm_candidates.py
 
 RUN groupadd --system app \
     && useradd --system --gid app --uid 10001 --home-dir /app app \

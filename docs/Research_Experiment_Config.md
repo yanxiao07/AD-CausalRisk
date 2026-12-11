@@ -67,6 +67,29 @@ raw = export_experiment_config(selection)
 restored = load_experiment_config(raw, expected_sha256=independently_retained_digest)
 ```
 
+## 交付与接收配置包
+
+发布负责人从已批准的发布说明中选取表格或图模型配置字段，另存为 `selection.json`。导出命令新建文件，拒绝覆盖。把导出回执中的 `sha256` 经独立渠道交给接收人。接收人用该摘要核验配置包。
+
+```powershell
+python -B -S -m research_runtime.experiment_config_cli export selection.json experiment-config.json
+python -B -S -m research_runtime.experiment_config_cli verify experiment-config.json --sha256 <独立保留的64位摘要>
+```
+
+配置包用于科研运行交接和复现登记，完整表格与图配置沿用同一校验。发布摘要的来源由发布负责人核定。此入口不会登记病例、加载模型、发放执行许可或触发训练。
+
+## 通过研究员工作台下载
+
+发布负责人先用上面的 Python 命令导出并核验两类包，将批准的原始文件以固定名称 `table-package.json` 和 `graph-package.json` 放入发布目录。可分别发布。Java 仅读取这两个固定文件，并用独立留存的摘要逐次校验。
+
+| Java 运行配置 | 用途 |
+| --- | --- |
+| `RESEARCH_EXPERIMENT_CONFIG_DIR` | 配置包目录。容器部署时将该目录只读挂载到 backend 并设置容器内路径 |
+| `RESEARCH_EXPERIMENT_CONFIG_TABLE_SHA256` | 表格包的独立 SHA-256 |
+| `RESEARCH_EXPERIMENT_CONFIG_GRAPH_SHA256` | 图包的独立 SHA-256 |
+
+研究员和管理员在「模型验证与更新 → 证据与模型版本 → 实验配置下载」查看可用包。Java 会复核会话角色，下载时返回原始 JSON 字节和 `X-Content-SHA256`，浏览器与目录中的摘要核对后才保存文件。HTTP 浏览器验收使用回环地址，部署使用 HTTPS。尚未配置或摘要不一致的包不可下载。换版后刷新目录，已下载的文件也可用原 Python `verify` 命令复核。
+
 ## 数据与权限边界
 
 输入使用完整字段白名单；未知字段直接拒绝。个人记录/身份、逐人hash、私有折、数据路径、参数数组、参考值、访问凭据及推理许可均无可导出字段，不将整个旧计划原样交给本接口。缺字段、重复JSON键、非有限常量、超长字节、错误摘要、特征/单位错配和权限标志改写会被拒绝，错误只返回稳定代码。

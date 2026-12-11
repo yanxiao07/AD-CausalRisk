@@ -191,7 +191,12 @@ async function handleApi(state, req) {
     return envelope([])
   }
   if (pathname === '/api/quality-checks') {
-    return envelope({ items: [], page: 1, pageSize: 5, total: 0 })
+    const subjectId = url.searchParams.get('subjectId')
+    const items = subjectId ? [{
+      id: Number(subjectId), subjectId: Number(subjectId), subjectCode: `CARE-E2E-${subjectId}`,
+      qualityStatus: 'WARN', issues: []
+    }] : []
+    return envelope({ items, page: 1, pageSize: 20, total: items.length })
   }
   if (pathname === '/api/import-jobs') {
     return envelope({ items: [], page: 1, pageSize: 1, total: 0 })
@@ -509,6 +514,58 @@ const cases = [
       assert.equal(url.searchParams.get('subjectId'), expectedSubject)
       assert.ok(!(await bodyText(page)).includes('生成测试快照'))
     }
+  }],
+
+  ['doctor-quality-filter-follows-same-page-navigation-and-history', async (page) => {
+    await login(page, 'doctor')
+    const subjectInput = '.qc-page input[placeholder="受试者 ID"]'
+    const requests = []
+    page.on('request', request => {
+      const url = new URL(request.url())
+      if (url.pathname === '/api/quality-checks') {
+        requests.push([url.searchParams.get('subjectId'), url.searchParams.get('status'), url.searchParams.get('page')])
+      }
+    })
+
+    async function assertSubject(subjectId) {
+      await page.waitForFunction((input, id) => {
+        const query = new URLSearchParams(location.search)
+        const codes = [...document.querySelectorAll('.qc-page .subject__code')].map(node => node.textContent.trim())
+        return location.pathname === '/quality' && query.get('subjectId') === id && query.get('status') === 'ISSUES'
+          && document.querySelector(input)?.value === id && codes.length === 1 && codes[0] === `CARE-E2E-${id}`
+      }, { timeout: 5000 }, subjectInput, subjectId).catch(async cause => {
+        const inputValue = await page.$eval(subjectInput, input => input.value)
+        throw new Error(`QC subject ${subjectId}: URL=${page.url()}, input=${inputValue}, requests=${JSON.stringify(requests)}`, { cause })
+      })
+      assert.deepEqual(requests.at(-1), [subjectId, 'ISSUES', '1'])
+    }
+
+    await page.goto(`${BASE}/quality?status=ISSUES&subjectId=101`, { waitUntil: 'domcontentloaded' })
+    await assertSubject('101')
+    await page.evaluate(() => document.querySelector('#app').__vue_app__.config.globalProperties.$router.push({
+      name: 'QcList', query: { status: 'ISSUES', subjectId: '202' }
+    }))
+    await assertSubject('202')
+    await page.goBack()
+    await assertSubject('101')
+    await page.goForward()
+    await assertSubject('202')
+
+    await page.focus(subjectInput)
+    await page.keyboard.down('Control')
+    await page.keyboard.press('KeyA')
+    await page.keyboard.up('Control')
+    await page.type(subjectInput, '303')
+    assert.equal(await page.$eval(subjectInput, input => input.value), '303')
+    await page.keyboard.press('Enter')
+    await assertSubject('303')
+    await page.goBack()
+    await assertSubject('202')
+    await page.goForward()
+    await assertSubject('303')
+
+    assert.deepEqual(requests, ['101', '202', '101', '202', '303', '202', '303']
+      .map(id => [id, 'ISSUES', '1']))
   }],
 
   ['D2-care-gap-and-doctor-draft', async (page, state) => {

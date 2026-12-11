@@ -2,7 +2,7 @@
 
 本次是四环节研究主线的有界工程支撑：复用研究Python服务及现有Java工程，补齐业务权限、来源/质量、任务/结果持久化及管理接口；验收终点为独立的后端提交、可构建源码和对应检查。研究工程验收不替代研究模型或临床验收。
 
-基线为[业务设计](Design_Guide.md)及[集成约定](Integration_Contract.md)。[课程需求 V3.2](Course_SRS_V3_2.md)保留历史背景。当前集成候选的 [Java OpenAPI](../contracts/java-business.target.openapi.json) 共 184 个操作，迁移至 V54，已通过[隔离 MySQL 8 验收](MySQL8_Acceptance.md)。表格研究任务是新评估入口，旧规则接口服务历史任务回读。
+基线为[业务设计](Design_Guide.md)及[集成约定](Integration_Contract.md)。[课程需求 V3.2](Course_SRS_V3_2.md)保留历史背景。当前集成候选的 [Java OpenAPI](../contracts/java-business.target.openapi.json) 共 185 个操作，迁移至 V54，已通过[隔离 MySQL 8 验收](MySQL8_Acceptance.md)。表格研究任务是新评估入口，旧规则接口服务历史任务回读。
 
 ## 管理员职责
 
@@ -48,7 +48,7 @@
 ## 仍未完成
 
 1. **目标 MySQL 8**：隔离 MySQL 8.0.46 已验 V22→V27→V29，并完成 **V1–V39 fresh、V37→V38 与 V38→V39 升级**、旧授权回填、模板种子与 Hibernate 校验；V1–V40 fresh 与 V39→V40 升级已通过，批次表唯一约束/外键与 Hibernate 校验正常；V41 的队列版本/完整性表已完成 V1–V41 fresh 与 V40→V41 升级，主键/唯一约束/外键与 Hibernate 校验通过；V42 的验证预测表已完成 MySQL 8 V1–V42 fresh 与 V41→V42 升级，唯一键、外键与 Hibernate 校验通过；V43 的验证工作流状态与 V44 的工作流事件表已完成 MySQL 8 V1–V44 fresh 与 V42→V44 升级，外键/索引/CHECK 与 Hibernate 校验通过。生产部署、在线恢复与真实进程中断演练尚未验收。 [MySQL 验收](MySQL8_Acceptance.md)
-2. **真实研究接入**：六个表格模型的参数、状态和训练参考已通过[数值组件核验](Model_Artifact_Admission.md)，完整独立上下文、量表完成/QC、首次可用时间及执行许可仍待准入。真实患者推理、图模型业务评估、真实宿主报告证据、FR-22 业务实验配置包及 FR-25 真实双批监测仍开放。
+2. **真实研究接入**：六个表格模型的参数、状态和训练参考已通过[数值组件核验](Model_Artifact_Admission.md)，完整独立上下文、量表完成/QC、首次可用时间及执行许可仍待准入。真实患者推理、图模型业务评估、真实宿主报告证据及 FR-25 真实双批监测仍开放。FR-22 的表格与图配置包以固定附件下载，沿用研究证据权限与独立摘要。
 3. **生产部署条件**：V20 已提供任务租约/执行者归属与过期恢复，避免多实例重复领取；CSRF 已接入 Cookie 会话与 `X-CSRF-TOKEN`。公网部署仍需验证会话 Cookie 策略、反向代理、审计可靠性与容量；本次只提交本地研究业务，不部署。
 4. **科研/临床**：固定先验增益未确立、结构不可估、阈值SUPPRESSED及其他研究限制保持；演示仅使用人工快照及现有权重。
 
