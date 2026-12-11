@@ -12,6 +12,7 @@ import numpy as np
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from research_runtime import lifecycle_monitor as m
+from research_runtime.examples.monitoring_workbench import fixture
 
 d, p = m.drift, m.performance
 ROOT = Path(__file__).resolve().parents[2]
@@ -66,39 +67,6 @@ def tearDownModule():
                                             'research_runtime.discrete', 'research_runtime.graph_native'))
     print(json.dumps(dict(artificial_accounting=ACCOUNTING, clinical_reads=0, model_loads=0, CIF=0, fits=0,
                          KM_IPCW_estimates=0)), flush=True)
-
-
-def fixture(counts=(5, 5, 5, 5), unknown=False, empty_group=False):
-    models = (p.ModelBinding('synthetic-model-A', 'a' * 64, 'raw_uncalibrated_24month_CIF'),
-              p.ModelBinding('synthetic-model-B', 'b' * 64, 'saved_calibrated_24month_CIF'))
-    group = p.SubgroupBinding('predefined', 'synthetic-rule-v1', 'f' * 64)
-    pp = p.MonitoringProtocol('synthetic-reference-v1', 'd' * 64, 'synthetic-first-AD-24m',
-                             'synthetic-fixed-anchor', 'SYNTHETIC-IDS', models, (group,))
-    bins = d.ReferenceBinning(pp.reference_data_version, pp.reference_manifest_sha256, models[0].version,
-                             'synthetic-ten-features-v1', pp.subject_namespace, ((0.,),) * 10)
-    protocol = m.LifecycleProtocol(bins, pp, models[0].version)
-    def batch(prefix, version, manifest):
-        ids, values, observations = [], [], []
-        predictions = {model.version: {} for model in models}
-        members = []
-        for state, high, count in ((-1., False, counts[0]), (-1., True, counts[1]),
-                                   (1., False, counts[2]), (1., True, counts[3])):
-            for _ in range(count):
-                sid = f'SYNTHETIC-PERSON-{prefix}-{len(ids):05}'
-                ids.append(sid)
-                values.append([state] * 10)
-                observations.append(p.HorizonObservation(sid, 0, 12 if unknown else 24))
-                predictions[models[0].version][sid] = .7 if high else .1
-                predictions[models[1].version][sid] = .8 if high else .2
-                if high and not empty_group: members.append(sid)
-        features = d.FeatureSnapshot(version, manifest, models[0].version, bins.feature_schema_version,
-                                    pp.subject_namespace, tuple(ids), np.array(values, dtype=float).reshape(-1, 10))
-        performance = p.MonitoringBatch(version, manifest, pp.endpoint_id, pp.cohort_anchor_id,
-            pp.subject_namespace, models, (group,), tuple(observations), predictions, {'predefined': tuple(members)})
-        return features, performance
-    rf, rb = batch('REFERENCE', pp.reference_data_version, pp.reference_manifest_sha256)
-    cf, cb = batch('CURRENT', 'synthetic-current-v1', 'e' * 64)
-    return rf, cf, rb, cb, protocol
 
 
 def evaluate(parts, digest=None):

@@ -44,6 +44,11 @@ export async function fetchExperimentConfig({ kind, sha256 }) {
   return new Blob([bytes], { type: 'application/json' })
 }
 
+export const getMonitoringCatalog = () => request.get('/research/monitoring', { silent: true })
+export const getMonitoringRun = id => request.get(`/research/monitoring/runs/${encodeURIComponent(id)}`, { silent: true })
+export const runMonitoring = (referenceBatchId, currentBatchId) =>
+  request.post('/research/monitoring/runs', { referenceBatchId, currentBatchId }, { silent: true, timeout: 30000 })
+
 export function getResearchReport(key) {
   return request.get(`/research/evidence/${key}`)
 }

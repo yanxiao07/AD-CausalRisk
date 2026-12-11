@@ -104,6 +104,9 @@
                 </div>
                 <p v-if="monitoringNeedsBatches">漂移与校准计算已实现。需先确认合格的参考批次和待评批次。</p>
                 <p v-else>批次要求和指标适用范围见监测报告。</p>
+                <RouterLink v-if="canMonitor" class="evidence-action" :to="{ name: 'ResearchEvidence', query: { tab: 'monitoring' } }">
+                  打开人工监测
+                </RouterLink>
                 <button v-if="evidenceReports.has('lifecycle-monitor')" type="button" class="evidence-action"
                   @click="openReport(evidenceReports.get('lifecycle-monitor'))">查看监测要求</button>
               </div>
@@ -142,6 +145,10 @@
           </DataCard>
 
         </template>
+      </el-tab-pane>
+
+      <el-tab-pane v-if="canMonitor" label="批次监测" name="monitoring" lazy>
+        <ResearchMonitoringPanel v-if="activeTab === 'monitoring'" />
       </el-tab-pane>
 
       <el-tab-pane label="冻结快照与评估" name="table" lazy>
@@ -289,6 +296,7 @@ import EmptyState from '@/components/common/EmptyState.vue'
 import ResearchBatchAssessment from '@/components/assessment/ResearchBatchAssessment.vue'
 import ResearchTimepointGraph from '@/components/assessment/ResearchTimepointGraph.vue'
 import ResearchScopeSelect from '@/components/assessment/ResearchScopeSelect.vue'
+import ResearchMonitoringPanel from '@/components/assessment/ResearchMonitoringPanel.vue'
 import {
   getResearchEvidence,
   getResearchReport,
@@ -309,6 +317,8 @@ const reportLoading = ref(false)
 const activeReport = ref(null)
 
 // ---- 研究表格评估 ----
+const userStore = useUserStore()
+const canMonitor = computed(() => userStore.hasRole('RESEARCHER') && !userStore.hasRole('PATIENT'))
 const route = useRoute()
 const router = useRouter()
 const routedSubjectId = computed(() => {
@@ -319,6 +329,7 @@ const graphSource = ref(null)
 const activeTab = computed({
   get: () => {
     if (routedSubjectId.value) return 'table'
+    if (route.query.tab === 'monitoring' && canMonitor.value) return 'monitoring'
     return ['tools', 'catalog', 'table'].includes(route.query.tab) ? route.query.tab : 'validation'
   },
   set: tab => router.push({ name: 'ResearchEvidence', query: tab === 'validation' ? {} : { tab } })
@@ -334,7 +345,6 @@ const refreshingBatch = ref(false)
 const batchRef = ref(null)
 let subjectSearchTimer = null
 
-const userStore = useUserStore()
 const canRegister = computed(() => userStore.hasRole(['ADMIN', 'RESEARCHER']))
 
 const registerOpen = ref(false)
