@@ -42,6 +42,9 @@ public class PatientFlashCard {
     @Column(name = "review_count", nullable = false)
     private int reviewCount;
 
+    @Column(name = "review_version", nullable = false)
+    private long reviewVersion;
+
     @Column(name = "last_reviewed_at")
     private Instant lastReviewedAt;
 
@@ -57,13 +60,12 @@ public class PatientFlashCard {
     protected PatientFlashCard() {
     }
 
-    public PatientFlashCard(Long memoId, String frontText, String backText) {
+    public PatientFlashCard(Long memoId, String frontText, String backText, Instant now) {
         this.memoId = memoId;
         this.frontText = frontText;
         this.backText = backText;
         this.cardState = CardState.NEW;
         this.reviewCount = 0;
-        Instant now = Instant.now();
         this.createdAt = now;
         this.updatedAt = now;
         this.nextReviewAt = now;
@@ -74,13 +76,15 @@ public class PatientFlashCard {
     public String getFrontText() { return frontText; }
     public String getBackText() { return backText; }
     public CardState getCardState() { return cardState; }
+    public long getReviewVersion() { return reviewVersion; }
+    public boolean isDue(Instant now) { return nextReviewAt != null && !nextReviewAt.isAfter(now); }
     public int getReviewCount() { return reviewCount; }
     public Instant getLastReviewedAt() { return lastReviewedAt; }
     public Instant getNextReviewAt() { return nextReviewAt; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 
-    public void editTexts(String front, String back) {
+    public void editTexts(String front, String back, Instant now) {
         if (front == null || front.isBlank()) {
             throw new com.adcausalrisk.backend.common.BusinessException(
                 com.adcausalrisk.backend.common.ErrorCode.VALIDATION_ERROR, "卡片正面不能为空");
@@ -95,7 +99,8 @@ public class PatientFlashCard {
         }
         this.frontText = front.trim();
         this.backText = back.trim();
-        this.updatedAt = Instant.now();
+        this.reviewVersion++;
+        this.updatedAt = now;
     }
 
     /**
@@ -104,8 +109,8 @@ public class PatientFlashCard {
      * later one seven days. The interval follows the number of successful recalls, not the state
      * after the update, so the very first review is 1 day rather than 3.
      */
-    public void recordReview() {
-        Instant now = Instant.now();
+    public void recordReview(Instant now) {
+        this.reviewVersion++;
         this.reviewCount++;
         this.lastReviewedAt = now;
         long delayDays;
@@ -120,10 +125,12 @@ public class PatientFlashCard {
         this.updatedAt = now;
     }
 
-    public void resetForRetry() {
+    public void resetForRetry(Instant now) {
+        this.reviewVersion++;
+        this.lastReviewedAt = now;
         this.cardState = CardState.REVIEW;
         this.reviewCount = Math.max(0, this.reviewCount - 1);
-        this.nextReviewAt = Instant.now();
-        this.updatedAt = Instant.now();
+        this.nextReviewAt = now;
+        this.updatedAt = now;
     }
 }

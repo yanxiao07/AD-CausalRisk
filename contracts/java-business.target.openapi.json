@@ -13719,6 +13719,82 @@
       }
     },
     "/api/patients/me/memos/{memoId}": {
+      "get": {
+        "operationId": "getApiPatientsMeMemosMemoId",
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
+        "summary": "按 ID 读取本人备忘",
+        "description": "仅返回当前患者拥有的单条备忘。不存在或属于他人的备忘返回相同错误。",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "memoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Envelope"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/PatientMemoView"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数/业务失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "operationId": "patchApiPatientsMeMemosMemoId",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
@@ -13904,7 +13980,7 @@
         ],
         "requestBody": {
           "required": false,
-          "description": "可选。带上 card-drafts 返回的 previewId 时，服务端只发布预览时绑定下来的那批草稿，不在确认时重新抽取：即使客户端改写了答案，存进复习队列的仍是患者看过的那一批。原文在预览之后被修改则拒绝（400 MEMO_VERSION_MISMATCH），previewId 不属于当前患者/备忘或已失效则拒绝（400）。drafts 可选，带上时必须与服务端绑定的批次逐条一致，否则拒绝（400）；只带 drafts 不带 previewId 同样拒绝。两个字段都省略则沿用原有行为，按当前原文抽取。",
+          "description": "可选。带上 card-drafts 返回的 previewId 时，服务端只发布预览时绑定下来的那批草稿，不在确认时重新抽取：即使客户端改写了答案，存进复习队列的仍是患者看过的那一批。原文在预览之后被修改则拒绝（400 MEMO_VERSION_MISMATCH），previewId 不属于当前患者/备忘或已失效则拒绝（400）。drafts 可选，带上时必须与服务端绑定的批次逐条一致，否则拒绝（400）；只带 drafts 不带 previewId 同样拒绝。重复确认同一预览回读现有卡片及进度。两个字段都省略时，回读已有卡片或按当前原文首次生成。",
           "content": {
             "application/json": {
               "schema": {
@@ -14209,7 +14285,7 @@
                       "properties": {
                         "data": {
                           "type": "array",
-                          "maxItems": 200,
+                          "maxItems": 20,
                           "items": {
                             "$ref": "#/components/schemas/PatientFlashCardView"
                           }
@@ -14436,6 +14512,7 @@
         "operationId": "postApiPatientsMeMemosMemoIdCardsCardIdReview",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
         "summary": "复习卡片（记住了/再试一次）",
+        "description": "仅接受服务端当前已到期且版本一致的卡片。已提交的版本或未到期返回 409，客户端重新读取卡片。",
         "security": [
           {
             "sessionCookie": []
@@ -14468,7 +14545,8 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "action"
+                  "action",
+                  "reviewVersion"
                 ],
                 "properties": {
                   "action": {
@@ -14476,6 +14554,11 @@
                       "GOT_IT",
                       "AGAIN"
                     ]
+                  },
+                  "reviewVersion": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0
                   }
                 },
                 "additionalProperties": false
@@ -14518,6 +14601,16 @@
           },
           "401": {
             "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "卡片版本已变更或尚未到期",
             "content": {
               "application/json": {
                 "schema": {
@@ -19542,6 +19635,15 @@
             "type": "integer",
             "minimum": 0
           },
+          "reviewVersion": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "due": {
+            "type": "boolean",
+            "description": "按响应时的服务端时间判断是否到期"
+          },
           "lastReviewedAt": {
             "type": [
               "string",
@@ -19572,6 +19674,8 @@
           "backText",
           "cardState",
           "reviewCount",
+          "reviewVersion",
+          "due",
           "lastReviewedAt",
           "nextReviewAt",
           "createdAt",

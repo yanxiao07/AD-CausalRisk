@@ -128,7 +128,7 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { Printer } from '@element-plus/icons-vue'
-import { getMyDoctor, getMyFollowUp, getResearchSummary, respondToFollowUp, getMyMemos } from '@/api/patients.js'
+import { getMyDoctor, getMyFollowUp, getResearchSummary, respondToFollowUp, getMyMemoSummary } from '@/api/patients.js'
 import { noPatientArchive, noUpcomingVisit, visitUnavailable } from '@/utils/patientFollowUpStatus.js'
 import { formatDateTime } from '@/utils/datetime.js'
 
@@ -236,16 +236,9 @@ const loadFollowUp = () => loadSection(getMyFollowUp, followUp, followUpState)
 const loadDoctor = () => loadSection(getMyDoctor, doctor, doctorState)
 const loadResearch = () => loadSection(getResearchSummary, research, researchState)
 
-async function loadMemos() {
-  memoState.value = 'loading'
-  try {
-    const list = await getMyMemos()
-    memoCount.value = Array.isArray(list) ? list.length : 0
-    memoState.value = 'ready'
-  } catch {
-    memoState.value = 'degraded'
-  }
-}
+const loadMemos = () => loadSection(
+  async () => (await getMyMemoSummary()).totalMemos, memoCount, memoState
+)
 
 function printSummary() {
   window.print()

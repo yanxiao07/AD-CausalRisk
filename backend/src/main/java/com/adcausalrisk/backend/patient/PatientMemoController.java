@@ -7,6 +7,8 @@ import com.adcausalrisk.backend.security.AppUserPrincipal;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
 
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -26,25 +29,28 @@ public class PatientMemoController {
 
     private final PatientMemoService memoService;
 
-    public PatientMemoController(PatientMemoService memoService) {
+    private final Clock clock;
+
+    public PatientMemoController(PatientMemoService memoService, Clock clock) {
         this.memoService = memoService;
+        this.clock = clock;
     }
 
     public record MemoView(long id, Long subjectId, String content, Instant createdAt, Instant updatedAt) {}
     public record CardView(long id, long memoId, String frontText, String backText,
-                           String cardState, int reviewCount, Instant lastReviewedAt,
+                           String cardState, int reviewCount, long reviewVersion, boolean due, Instant lastReviewedAt,
                            Instant nextReviewAt, Instant createdAt, Instant updatedAt) {}
 
     public record MemoCreateRequest(@Size(max = 1000) String content) {}
     public record MemoUpdateRequest(@Size(max = 1000) String content) {}
     public record CardEditRequest(@Size(max = 500) String frontText, @Size(max = 500) String backText) {}
-    public record CardReviewRequest(String action) {}
+    public record CardReviewRequest(String action, @NotNull @PositiveOrZero Long reviewVersion) {}
     public record CardDraftView(String frontText, String backText, String sourceRef) {}
     public record CardDraftResponse(String previewId, String memoVersion, List<CardDraftView> drafts) {}
     /**
      * 确认请求。{@code previewId} 指向 card-drafts 返回的那批服务端草稿，确认只发布这一批；
      * {@code drafts} 可选，带上时必须与预览页展示的一致，否则拒绝。
-     * 两者都不带表示调用方没有预览步骤，服务层按当前原文抽取（旧调用方行为）。
+     * 两者都不带时保留旧调用入口：已有卡片则回读，首次出卡按当前原文抽取。
      */
     public record CardGenerateRequest(@Size(max = 64) String previewId,
                                       @Size(max = 128) String memoVersion,
@@ -56,7 +62,8 @@ public class PatientMemoController {
 
     private CardView view(PatientFlashCard c) {
         return new CardView(c.getId(), c.getMemoId(), c.getFrontText(), c.getBackText(),
-                c.getCardState().name(), c.getReviewCount(), c.getLastReviewedAt(),
+                c.getCardState().name(), c.getReviewCount(), c.getReviewVersion(), c.isDue(clock.instant()),
+                c.getLastReviewedAt(),
                 c.getNextReviewAt(), c.getCreatedAt(), c.getUpdatedAt());
     }
 
@@ -79,6 +86,12 @@ public class PatientMemoController {
             return Envelope.failure(com.adcausalrisk.backend.common.ErrorCode.VALIDATION_ERROR, "备忘内容不能为空");
         }
         return Envelope.success(view(memoService.createMemo(request.content(), principal)));
+    }
+
+    @GetMapping("/api/patients/me/memos/{memoId}")
+    public Envelope<MemoView> getMemo(@PathVariable long memoId, Authentication auth) {
+        AppUserPrincipal principal = (AppUserPrincipal) auth.getPrincipal();
+        return Envelope.success(view(memoService.getMyMemo(memoId, principal)));
     }
 
     @PatchMapping("/api/patients/me/memos/{memoId}")
@@ -167,7 +180,7 @@ public class PatientMemoController {
             return Envelope.failure(com.adcausalrisk.backend.common.ErrorCode.VALIDATION_ERROR,
                     "请选择 GOT_IT 或 AGAIN");
         }
-        return Envelope.success(view(memoService.reviewCard(memoId, cardId, request.action(), principal)));
+        return Envelope.success(view(memoService.reviewCard(memoId, cardId, request.action(), request.reviewVersion(), principal)));
     }
 
     @DeleteMapping("/api/patients/me/memos/{memoId}/cards/{cardId}")

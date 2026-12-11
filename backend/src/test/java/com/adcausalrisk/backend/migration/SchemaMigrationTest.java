@@ -114,7 +114,7 @@ class SchemaMigrationTest {
                         "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17",
                         "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33",
                         "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48",
-                        "49", "50", "51", "52", "53", "54", "55");
+                        "49", "50", "51", "52", "53", "54", "55", "56");
     }
 
     @Test
@@ -159,9 +159,45 @@ class SchemaMigrationTest {
                     INSERT INTO follow_up_batch_operation(id,idempotency_key,created_by,created_at,result_json)
                     VALUES (?,?,?,CURRENT_TIMESTAMP,?)
                     """, id, "legacy-batch", admin, "[]");
-            assertThat(Flyway.configure().dataSource(source).load().migrate().migrationsExecuted).isEqualTo(2);
+            assertThat(Flyway.configure().dataSource(source).load().migrate().migrationsExecuted).isEqualTo(3);
             assertThat(legacy.queryForMap("SELECT request_sha256,result_json FROM follow_up_batch_operation WHERE id=?", id))
                     .containsEntry("request_sha256", null).containsEntry("result_json", "[]");
+        } finally {
+            legacy.execute("SHUTDOWN");
+        }
+    }
+
+    @Test
+    void upgradingFromV55PreservesPatientCardProgressAndMarksLegacyPreviews() {
+        var source = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                "jdbc:h2:mem:v56-upgrade-" + java.util.UUID.randomUUID()
+                        + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1", "sa", "");
+        var legacy = new JdbcTemplate(source);
+        try {
+            Flyway.configure().dataSource(source).target("55").load().migrate();
+            Long user = legacy.queryForObject("SELECT id FROM sys_user WHERE username='patient'", Long.class);
+            legacy.update("INSERT INTO patient_memo(id,user_id,content,created_at,updated_at) "
+                    + "VALUES (8000,?,'constructed',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", user);
+            legacy.update("""
+                    INSERT INTO patient_flash_card(id,memo_id,front_text,back_text,card_state,review_count,
+                        last_reviewed_at,next_review_at,created_at,updated_at)
+                    VALUES (8000,8000,'q','a','REVIEW',2,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,
+                        CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                    """);
+            legacy.update("""
+                    INSERT INTO patient_card_draft_preview(preview_id,user_id,memo_id,memo_version,drafts_json,created_at)
+                    VALUES ('old-preview',?,8000,'original','[]',CURRENT_TIMESTAMP)
+                    """, user);
+
+            assertThat(Flyway.configure().dataSource(source).load().migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(legacy.queryForMap("""
+                    SELECT review_count,review_version,card_state
+                    FROM patient_flash_card WHERE id=8000
+                    """)).containsEntry("review_count", 2).containsEntry("review_version", 0L)
+                    .containsEntry("card_state", "REVIEW");
+            assertThat(legacy.queryForMap(
+                    "SELECT published FROM patient_card_draft_preview WHERE preview_id='old-preview'"))
+                    .containsEntry("published", null);
         } finally {
             legacy.execute("SHUTDOWN");
         }

@@ -37,6 +37,9 @@ public class PatientCardDraftPreview {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "published")
+    private Boolean published = false;
+
     protected PatientCardDraftPreview() {
     }
 
@@ -56,4 +59,7 @@ public class PatientCardDraftPreview {
     public String getMemoVersion() { return memoVersion; }
     public String getDraftsJson() { return draftsJson; }
     public Instant getCreatedAt() { return createdAt; }
+    public boolean isLegacyPreview() { return published == null; }
+    public boolean isPublished() { return Boolean.TRUE.equals(published); }
+    public void markPublished() { published = true; }
 }

@@ -48,7 +48,7 @@
         </p>
         <ul class="card-list">
           <li v-for="(card, index) in previewCards" :key="index" class="card-list-item">
-            <div class="card-list-front">{{ card.frontText }}</div>
+            <div class="card-list-front">{{ previewPrompts.get(card) ?? card.frontText }}</div>
             <div class="card-list-back">{{ card.backText }}</div>
             <div v-if="card.sourceRef" class="card-list-source">原文：{{ card.sourceRef }}</div>
           </li>
@@ -74,7 +74,7 @@
             <div class="flashcard-inner">
               <div class="flashcard-face flashcard-face--front">
                 <p class="card-label">正面（问题）</p>
-                <p class="card-text">{{ currentCard.frontText }}</p>
+                <p class="card-text">{{ reviewPrompts.get(currentCard.id) ?? currentCard.frontText }}</p>
                 <p class="card-hint">点击卡片看答案</p>
               </div>
               <div class="flashcard-face flashcard-face--back">
@@ -86,15 +86,15 @@
 
           <div class="card-state-indicator">
             <span class="state-tag" :class="'state-tag--' + currentCard.cardState">{{ stateLabel(currentCard.cardState) }}</span>
-            <span v-if="currentCard.reviewCount > 0" class="review-count">已复习 {{ currentCard.reviewCount }} 次</span>
+            <span v-if="currentCard.reviewCount > 0" class="review-count">当前进度 {{ currentCard.reviewCount }}</span>
           </div>
 
           <div class="review-actions">
             <el-button size="large" @click="prevCard">上一张</el-button>
-            <el-button size="large" type="danger" :disabled="reviewingCardId !== null" @click="markRetry">
+            <el-button size="large" type="danger" :disabled="reviewingCardId !== null" @click="submitReview('AGAIN')">
               再看一次
             </el-button>
-            <el-button size="large" type="primary" :disabled="reviewingCardId !== null" @click="markGotIt">
+            <el-button size="large" type="primary" :disabled="reviewingCardId !== null" @click="submitReview('GOT_IT')">
               记住了
             </el-button>
             <el-button size="large" @click="nextCard">下一张</el-button>
@@ -109,7 +109,7 @@
           <p class="hcard__value">今天没有需要复习的卡片</p>
           <p class="hcard__note">记住的卡片会按 1 / 3 / 7 天的间隔再次出现，到时间再来复习。</p>
           <p v-if="nextDueLabel" class="hcard__note">这 {{ cards.length }} 张卡片的下次复习时间：{{ nextDueLabel }}</p>
-          <el-button type="primary" size="large" @click="startReview">检查有没有到期卡片</el-button>
+          <el-button type="primary" size="large" :loading="cardsState === 'loading'" @click="loadCards">检查有没有到期卡片</el-button>
         </div>
 
         <div class="manage-cards" style="margin-top: 24px;">
@@ -121,7 +121,7 @@
 
         <ul v-if="toggleList" class="card-list">
           <li v-for="card in cards" :key="card.id" class="card-list-item" @click="jumpTo(card.id)">
-            <div class="card-list-front">{{ card.frontText }}</div>
+            <div class="card-list-front">{{ reviewPrompts.get(card.id) ?? card.frontText }}</div>
             <div class="card-list-back">{{ card.backText }}</div>
             <span class="state-tag" :class="'state-tag--' + card.cardState">{{ stateLabel(card.cardState) }}</span>
           </li>
@@ -136,7 +136,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  getMyMemos,
+  getMyMemo,
   updateMemo,
   deleteMemo,
   draftCards as apiDraftCards,
@@ -170,22 +170,36 @@ const previewId = ref('')
 const confirming = ref(false)
 const reviewingCardId = ref(null)
 
+const genericPrompt = '我记下的这件事是什么？'
+const schedulePrefix = /^(?:(?:(?:下下|上上|下|上|本|这)?(?:周|星期|礼拜)[一二三四五六日天])|(?:今|明|后|昨)(?:天|日)|[0-9]{1,2}月[0-9]{1,2}(?:日|号))(?:上午|下午|晚上|早上|早晨|中午|凌晨)?/u
+
+function distinctPrompts(deck) {
+  const genericCards = deck.filter(card => card.frontText === genericPrompt)
+  if (genericCards.length < 2) return new Map()
+
+  const timeCues = genericCards.map(card => (card.sourceRef || card.backText)?.trim().match(schedulePrefix)?.[0])
+  return new Map(genericCards.map((card, index) => {
+    const time = timeCues[index]
+    const prompt = time && timeCues.indexOf(time) === timeCues.lastIndexOf(time)
+      ? `${time}有什么安排？`
+      : `备忘里的第 ${deck.indexOf(card) + 1} 件事是什么？`
+    return [card.id ?? card, prompt]
+  }))
+}
+
+const previewPrompts = computed(() => distinctPrompts(previewCards.value))
+const reviewPrompts = computed(() => distinctPrompts(cards.value))
+
 const currentCard = computed(() => reviewQueue.value[reviewIndex.value] || null)
 
 const nextDueLabel = computed(() => {
-  const cutoff = Date.now() + 5000
   const upcoming = cards.value
-    .filter(c => c.nextReviewAt && new Date(c.nextReviewAt).getTime() > cutoff)
+    .filter(c => c.nextReviewAt && !c.due)
     .map(c => new Date(c.nextReviewAt).getTime())
   if (upcoming.length === 0) return ''
   const earliest = new Date(Math.min(...upcoming))
   return `${earliest.getMonth() + 1} 月 ${earliest.getDate()} 日`
 })
-
-function dueCardsNow() {
-  const cutoff = Date.now() + 5000
-  return cards.value.filter(c => c.nextReviewAt && new Date(c.nextReviewAt).getTime() <= cutoff)
-}
 
 function formatTime(iso) {
   if (!iso) return ''
@@ -195,7 +209,7 @@ function formatTime(iso) {
 }
 
 function stateLabel(s) {
-  return { NEW: '新卡片', REVIEW: '复习中', MASTERED: '已掌握' }[s] || s
+  return { NEW: '新卡片', REVIEW: '复习中', MASTERED: '已延长复习间隔' }[s] || s
 }
 
 async function loadAll() {
@@ -211,8 +225,7 @@ async function loadAll() {
 
 /** 只刷新备忘原文，不动卡片和复习队列。 */
 async function refreshMemo() {
-  const memos = await getMyMemos()
-  memo.value = memos.find(m => m.id === memoId.value) || null
+  memo.value = await getMyMemo(memoId.value)
 }
 
 async function loadCards() {
@@ -350,7 +363,7 @@ async function confirmPreview() {
 }
 
 function startReview() {
-  reviewQueue.value = dueCardsNow()
+  reviewQueue.value = cards.value.filter(card => card.due)
   reviewIndex.value = reviewQueue.value.length > 0 ? 0 : -1
   showAnswer.value = false
 }
@@ -377,34 +390,25 @@ function jumpTo(cardId) {
   }
 }
 
-async function markGotIt() {
-  if (!currentCard.value || reviewingCardId.value) return
-  const cardId = currentCard.value.id
-  reviewingCardId.value = cardId
+async function submitReview(action) {
+  const card = currentCard.value
+  if (!card || reviewingCardId.value !== null) return
+  reviewingCardId.value = card.id
   try {
-    const updated = await reviewCard(memoId.value, cardId, 'GOT_IT')
-    const idx = cards.value.findIndex(c => c.id === updated.id)
-    if (idx >= 0) cards.value[idx] = updated
-    removeFromQueue(cardId)
+    const updated = await reviewCard(memoId.value, card.id, action, card.reviewVersion)
+    const index = cards.value.findIndex(item => item.id === updated.id)
+    if (index >= 0) cards.value[index] = updated
+    const queueIndex = reviewQueue.value.findIndex(item => item.id === updated.id)
+    if (!updated.due) {
+      removeFromQueue(card.id)
+      ElMessage.success('这张卡片已安排到下次复习')
+    } else if (queueIndex >= 0) {
+      reviewQueue.value[queueIndex] = updated
+      ElMessage.info('再看一次！这张卡片仍可复习')
+    }
     showAnswer.value = false
-    ElMessage.success('记住了！这张卡片已安排到下次复习')
-  } catch {
-  } finally {
-    reviewingCardId.value = null
-  }
-}
-
-async function markRetry() {
-  if (!currentCard.value || reviewingCardId.value) return
-  const cardId = currentCard.value.id
-  reviewingCardId.value = cardId
-  try {
-    const updated = await reviewCard(memoId.value, cardId, 'AGAIN')
-    const idx = cards.value.findIndex(c => c.id === updated.id)
-    if (idx >= 0) cards.value[idx] = updated
-    ElMessage.info('再看一次！这张会优先出现')
-    showAnswer.value = false
-  } catch {
+  } catch (error) {
+    if (error?.httpStatus === 409) await loadCards()
   } finally {
     reviewingCardId.value = null
   }

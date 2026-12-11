@@ -14,7 +14,7 @@ Java负责会话、对象授权、资料、导入、质量、持久化任务/结
 
 ## 构建与验证
 
-需要 JDK21。Windows 运行 `.\mvnw.cmd -B -ntp verify`，Linux/macOS 运行 `./mvnw -B -ntp verify`。测试使用 H2 MySQL 兼容模式，核对当前 OpenAPI 的 188 个操作与实际路由。覆盖输入范围、历史非法快照出站阻断、当前验证快照回读及扩展指标解析回归。研究适配测试使用隔离环回宿主、公开构造请求与响应；实际模型调用与模拟客户端分别验收。
+需要 JDK21。Windows 运行 `.\mvnw.cmd -B -ntp verify`，Linux/macOS 运行 `./mvnw -B -ntp verify`。测试使用 H2 MySQL 兼容模式，核对当前 OpenAPI 的 189 个操作与实际路由。覆盖输入范围、历史非法快照出站阻断、当前验证快照回读及扩展指标解析回归。研究适配测试使用隔离环回宿主、公开构造请求与响应；实际模型调用与模拟客户端分别验收。
 
 Java 有一项跨语言快照检查使用仓库根目录的 `.venv/Scripts/python.exe`。在 Windows 上先按[项目验证步骤](../README.md#验证与升级)创建 `.venv` 并安装锁定依赖，即可运行该项。其他环境可执行同节的公开 HTTP 契约验证。
 
@@ -30,7 +30,7 @@ $env:ADCR_DB_PASSWORD='<db-password>'
 .\mvnw.cmd spring-boot:run
 ```
 
-Java 默认端口为 8080。Flyway 在启动时执行 V1–V55，Hibernate 验证表结构。V30–V31 支持普通档案、评估申请及访视输入，V32–V33 保存研究授权、随访结局及验证报告，V34–V37 支持患者备忘/卡片、授权表态、预约取消及卡片预览绑定；V38 增加研究项目/成员主数据和旧授权复核状态；V39 增加医生患者说明模板与发布模板绑定；V40 增加服务端批量授权批次与幂等记录；V41 增加研究员队列版本、冻结病例快照和结局完整性字段；V42 增加按档案与 artifact 保存的验证预测，使同一冻结队列可生成多个模型版本报告；V43 增加验证病例工作流状态；V44 增加工作流事件审计；V45 增加患者主索引与合并回滚；V46 增加站内通知；V47 增加审计 payload；V48 增加特征/观察项追加更正；V49 增加批量随访幂等批次；V50 增加独立观察项版本链；V51 为患者档案增加性别字段并接入验证亚组。V52 为工作流事件记录报告 ID，V53 保存报告和工作流事件的冻结队列版本。V54 绑定随访批次请求摘要。V55 保存研究员人工批次监测回执。隔离 MySQL 8.0.46 已验证 V1–V54 全新启动及 V51→V54 升级，含历史回读。V1–V42 fresh、V41→V42、V1–V44 fresh、V42→V44、V1–V49 fresh、V44→V49 升级、V1–V51 fresh 与 V49→V51 升级均已在隔离 MySQL 8.0.46 通过；隔离 Compose 已完成人工报告的备份恢复和在途任务强制中断演练。生产环境的部署、恢复及运行验收仍待执行。[既有 MySQL 验收](../docs/MySQL8_Acceptance.md)
+Java 默认端口为 8080。Flyway 在启动时执行 V1–V56，Hibernate 验证表结构。V30–V31 支持普通档案、评估申请及访视输入，V32–V33 保存研究授权、随访结局及验证报告，V34–V37 支持患者备忘/卡片、授权表态、预约取消及卡片预览绑定；V38 增加研究项目/成员主数据和旧授权复核状态；V39 增加医生患者说明模板与发布模板绑定；V40 增加服务端批量授权批次与幂等记录；V41 增加研究员队列版本、冻结病例快照和结局完整性字段；V42 增加按档案与 artifact 保存的验证预测，使同一冻结队列可生成多个模型版本报告；V43 增加验证病例工作流状态；V44 增加工作流事件审计；V45 增加患者主索引与合并回滚；V46 增加站内通知；V47 增加审计 payload；V48 增加特征/观察项追加更正；V49 增加批量随访幂等批次；V50 增加独立观察项版本链；V51 为患者档案增加性别字段并接入验证亚组。V52 为工作流事件记录报告 ID，V53 保存报告和工作流事件的冻结队列版本。V54 绑定随访批次请求摘要。V55 保存研究员人工批次监测回执。V56 为患者备忘卡片确认和复习提交添加防重状态。隔离 MySQL 8.0.46 已验证 V1–V54 全新启动及 V51→V54 升级，含历史回读。V1–V42 fresh、V41→V42、V1–V44 fresh、V42→V44、V1–V49 fresh、V44→V49 升级、V1–V51 fresh 与 V49→V51 升级均已在隔离 MySQL 8.0.46 通过；隔离 Compose 已完成人工报告的备份恢复和在途任务强制中断演练。生产环境的部署、恢复及运行验收仍待执行。[既有 MySQL 验收](../docs/MySQL8_Acceptance.md)
 
 合成种子账号为admin、researcher、doctor、patient、research_doctor，仓库种子口令为 `DemoPass!2026`，保存BCrypt哈希。管理员可通过账号管理重置密码；本地既有账号密码不会在升级时重置。
 
@@ -181,3 +181,22 @@ python -m research_runtime.examples.run_research_table_integration runtime/train
 会话使用 `JSESSIONID`。默认启用 CSRF 校验。使用 Cookie 会话的写请求先调用 `GET /api/auth/csrf`，保留返回的 Cookie，并按响应指定的 `X-CSRF-TOKEN` 请求头回传令牌。Vue 共用请求层已处理。登录接口豁免该校验。
 
 研究证据接口 `/api/research/evidence` 与 `/{key}` 仅向ADMIN/RESEARCHER开放。Maven按白名单打包十份现有Git文档，Java返回内容摘要与聚合原文；`research.artifacts-root`仅用于核对15个既定模型文件是否存在，不读取权重。真实患者输入准入见业务状态。
+
+## 患者记忆卡片浏览器回归
+
+卡片预览绑定到当前原文和服务端草稿。重复确认同一预览回读当前卡片，同样的文本重新预览后再确认也会保留进度。应用升级前的旧预览需要重新预览，已生成卡片和复习进度保留。首次生成仍兼容省略请求体的调用，已有卡片时返回现有卡片，替换内容须通过新预览明确确认。
+
+卡片结果返回 `due` 和 `reviewVersion`。按服务端时间到期后提交该版本，重复或旧版本及未到期的请求返回 HTTP 409。页面重新读取当前安排。仍沿用 1／3／7 天的产品复习规则。
+
+从仓库根目录使用 Java 21，在 PowerShell 启动回环测试进程。测试入口只使用独立 H2 内存库和本地可控时钟。
+
+```powershell
+Set-Location backend
+.\mvnw.cmd -B -ntp test-compile dependency:build-classpath '-DincludeScope=test' '-Dmdep.outputFile=target/card-browser-classpath.txt'
+$cardClock = Join-Path (Resolve-Path target).Path 'card-browser-clock.txt'
+[IO.File]::WriteAllText($cardClock, '2026-12-11T08:00:00Z')
+$cardDeps = (Get-Content target/card-browser-classpath.txt -Raw).Trim()
+java -cp "target/test-classes;target/classes;$cardDeps" com.adcausalrisk.backend.patient.PatientCardBrowserFixture $cardClock 18086
+```
+
+另一个终端在 `frontend` 设置 `ADCR_VITE_BACKEND=http://127.0.0.1:18086`，运行 `npm.cmd run dev -- --host 127.0.0.1 --port 5198 --strictPort`。用第三个终端设置 `E2E_CLOCK_FILE` 为上述同一个文件的绝对路径，在 `frontend` 运行 `node scripts/e2e-patient-card-review.mjs`。需要自定义 Edge 或 Chromium 路径时设置 `E2E_CHROME`。脚本只接受回环地址，使用演练患者账号和人工文本。

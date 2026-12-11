@@ -418,9 +418,9 @@ class PatientMemoCardDraftTest {
         assertThat(cards(session, memoId)).isEmpty();
     }
 
-    /** 确认是替换而不是追加：重复确认同一批草稿，队列里仍然只有一张卡。 */
+    /** 重复确认保留同一张卡和已完成的复习。 */
     @Test
-    void confirmingTheSameDraftsTwiceReplacesInsteadOfDuplicating() throws Exception {
+    void confirmingTheSameDraftsTwiceRetainsReviewProgress() throws Exception {
         MockHttpSession session = login("patient");
         long memoId = createMemo(session, "周五去趟银行");
         JsonNode preview = preview(session, memoId);
@@ -433,6 +433,7 @@ class PatientMemoCardDraftTest {
                         "drafts",
                         List.of(draft("这件事什么时候要做？", "周五", "周五去趟银行")));
 
+        JsonNode reviewed = null;
         for (int attempt = 0; attempt < 2; attempt++) {
             JsonNode generated =
                     bodyOf(
@@ -445,6 +446,17 @@ class PatientMemoCardDraftTest {
                                             .andReturn())
                             .path("data");
             assertThat(generated).hasSize(1);
+            if (attempt == 0) {
+                long cardId = generated.get(0).path("id").asLong();
+                reviewed = bodyOf(mockMvc.perform(post(MEMOS + "/" + memoId + "/cards/" + cardId + "/review")
+                                .session(session)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(json(Map.of("action", "GOT_IT", "reviewVersion", 0))))
+                        .andExpect(status().isOk()).andReturn()).path("data");
+                assertThat(reviewed.path("reviewCount").asInt()).isEqualTo(1);
+            } else {
+                assertThat(generated.get(0)).isEqualTo(reviewed);
+            }
         }
         assertThat(cards(session, memoId)).hasSize(1);
     }
