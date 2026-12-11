@@ -76,7 +76,8 @@ class ResearchTableAssessmentTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper json;
     @Autowired ResearchTableProtocol protocol;
-    @Autowired ResearchTableAssessmentService service;
+    @Autowired ResearchTableSnapshots snapshots;
+    @Autowired ResearchTaskExecution execution;
     @Autowired com.adcausalrisk.backend.qualitycheck.QualityCheckService qualityChecks;
     @Autowired ResearchTaskRecovery recovery;
     @Autowired ValidationPredictionIndex validationIndex;
@@ -799,8 +800,8 @@ class ResearchTableAssessmentTest {
                 new java.math.BigDecimal("28.00"), new java.math.BigDecimal("0.50"));
         insertQuality(subjectId, "PASS");
 
-        ResearchTableClient original = (ResearchTableClient) org.springframework.test.util.ReflectionTestUtils
-                .getField(service, "client");
+        Object taskClient = ReflectionTestUtils.getField(execution, "client");
+        Object snapshotClient = ReflectionTestUtils.getField(snapshots, "client");
         ResearchTableClient mock = org.mockito.Mockito.mock(ResearchTableClient.class);
         org.mockito.Mockito.when(mock.registerSnapshot(org.mockito.ArgumentMatchers.any(byte[].class)))
                 .thenAnswer(invocation -> new ResearchTableClient.Reply(200,
@@ -813,7 +814,8 @@ class ResearchTableAssessmentTest {
                         throw new IllegalStateException(failure);
                     }
                 });
-        org.springframework.test.util.ReflectionTestUtils.setField(service, "client", mock);
+        ReflectionTestUtils.setField(execution, "client", mock);
+        ReflectionTestUtils.setField(snapshots, "client", mock);
         try {
             var payload = json.createObjectNode();
             payload.putArray("subjectIds").add(subjectId);
@@ -831,8 +833,11 @@ class ResearchTableAssessmentTest {
                     .with(authentication(actor("admin", "ADMIN"))))).get("data");
             assertThat(task.get("taskId").longValue()).isEqualTo(taskId);
             assertThat(task.get("status").asText()).isEqualTo("COMPLETED");
+            org.mockito.Mockito.verify(mock).registerSnapshot(org.mockito.ArgumentMatchers.any(byte[].class));
+            org.mockito.Mockito.verify(mock).assess(org.mockito.ArgumentMatchers.any(byte[].class));
         } finally {
-            org.springframework.test.util.ReflectionTestUtils.setField(service, "client", original);
+            ReflectionTestUtils.setField(snapshots, "client", snapshotClient);
+            ReflectionTestUtils.setField(execution, "client", taskClient);
         }
     }
 
@@ -990,7 +995,7 @@ class ResearchTableAssessmentTest {
         reply(request, response, 200, false);
         int before = REQUESTS.get();
         var admin = actor("admin", "ADMIN");
-        ReflectionTestUtils.setField(service, "controlledAdmissionEnabled", true);
+        ReflectionTestUtils.setField(snapshots, "controlledAdmissionEnabled", true);
         try {
             JsonNode task = body(submit(snapshot, "admission-only", admin)).path("data");
             assertThat(task.path("status").asText()).isEqualTo("OUTCOME_UNKNOWN");
@@ -1002,7 +1007,7 @@ class ResearchTableAssessmentTest {
                     .andExpect(status().isConflict());
             assertThat(REQUESTS.get() - before).isEqualTo(1);
         } finally {
-            ReflectionTestUtils.setField(service, "controlledAdmissionEnabled", false);
+            ReflectionTestUtils.setField(snapshots, "controlledAdmissionEnabled", false);
         }
     }
 
@@ -1412,6 +1417,66 @@ class ResearchTableAssessmentTest {
             assertThat(second.get("taskId")).isEqualTo(first.get(5, TimeUnit.SECONDS).get("taskId"));
         }
         assertThat(REQUESTS.get() - before).isEqualTo(1);
+    }
+
+    @Test
+    void lateCompletionCannotOverwriteOrIndexTheNewerRetryReceipt() throws Exception {
+        var request = fixture("request-seven");
+        var success = fixture("response-seven");
+        long snapshotId = snapshot(request, success, "admin");
+        var actor = actor("admin", "ADMIN");
+        var refusal = fixture("response-error-403");
+        refusal.set("runId", request.get("runId"));
+        var clientMock = org.mockito.Mockito.mock(ResearchTableClient.class);
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        org.mockito.Mockito.when(clientMock.assess(org.mockito.ArgumentMatchers.any(byte[].class)))
+                .thenAnswer(invocation -> {
+                    started.countDown();
+                    if (!release.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("The first attempt was not released");
+                    }
+                    return new ResearchTableClient.Reply(200, success);
+                })
+                .thenReturn(new ResearchTableClient.Reply(403, refusal));
+
+        Object originalClient = ReflectionTestUtils.getField(execution, "client");
+        ReflectionTestUtils.setField(execution, "client", clientMock);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            try {
+                var first = executor.submit(() -> body(submit(snapshotId, "late-completion", actor)).path("data"));
+                assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+                var running = jdbc.queryForMap(
+                        "SELECT id,execution_id FROM research_table_task WHERE snapshot_id=?", snapshotId);
+                long taskId = ((Number) running.get("id")).longValue();
+                jdbc.update("UPDATE research_table_task SET lease_expires_at=? WHERE id=?",
+                        Timestamp.from(Instant.EPOCH), taskId);
+                recovery.recoverInterrupted();
+                assertThat(jdbc.queryForObject("SELECT error_code FROM research_table_task WHERE id=?",
+                        String.class, taskId)).isEqualTo(ResearchTaskRecovery.INTERRUPTED_CODE);
+
+                JsonNode retry = body(mvc.perform(post(PATH + "/" + taskId + "/retry")
+                        .with(authentication(actor))).andExpect(status().isOk())).path("data");
+                assertThat(retry.path("status").asText()).isEqualTo("FAILED");
+                assertThat(retry.path("errorCode")).isEqualTo(refusal.path("code"));
+                release.countDown();
+                assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(retry);
+
+                var saved = jdbc.queryForMap(
+                        "SELECT status,result_json,execution_id FROM research_table_task WHERE id=?", taskId);
+                assertThat(saved).containsEntry("status", "FAILED").containsEntry("result_json", null);
+                assertThat(saved.get("execution_id")).isNotEqualTo(running.get("execution_id"));
+                assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM validation_case_prediction WHERE snapshot_id=?", Long.class, snapshotId))
+                        .isZero();
+                org.mockito.Mockito.verify(clientMock, org.mockito.Mockito.times(2))
+                        .assess(org.mockito.ArgumentMatchers.any(byte[].class));
+            } finally {
+                release.countDown();
+            }
+        } finally {
+            ReflectionTestUtils.setField(execution, "client", originalClient);
+        }
     }
 
     @Test

@@ -1,5 +1,7 @@
 package com.adcausalrisk.backend.research;
 
+import com.adcausalrisk.backend.common.BusinessException;
+import com.adcausalrisk.backend.common.ErrorCode;
 import com.adcausalrisk.backend.config.SystemSettingService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -70,6 +72,21 @@ final class ResearchTaskLease {
 
     boolean claim(long taskId, String executionId) {
         return claim(taskId, executionId, executorId);
+    }
+
+    /** Replace the prior receipt and claim the new attempt within the caller's retry transaction. */
+    void claimRetry(long taskId, String executionId) {
+        int claimed = jdbc.update("""
+                UPDATE research_table_task SET status='RUNNING',execution_id=?,error_code=NULL,
+                    result_json=NULL,executor_id=NULL,lease_expires_at=NULL,updated_at=?
+                WHERE id=? AND status IN ('FAILED','OUTCOME_UNKNOWN')
+                """, executionId, Timestamp.from(clock.instant()), taskId);
+        if (claimed == 0) {
+            throw new BusinessException(ErrorCode.TASK_STATE_CONFLICT, "任务状态已变化，请刷新后重试");
+        }
+        if (!claim(taskId, executionId)) {
+            throw new BusinessException(ErrorCode.TASK_STATE_CONFLICT, "任务已被其他实例领取，请刷新后重试");
+        }
     }
 
     /**

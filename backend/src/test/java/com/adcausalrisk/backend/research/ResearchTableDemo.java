@@ -39,7 +39,7 @@ public final class ResearchTableDemo {
         JsonNode manifest = json.readTree(Files.readAllBytes(Path.of(args[0])));
         int pythonPort = manifest.path("port").asInt();
         JsonNode cases = manifest.path("cases");
-        boolean trained = cases.size() == 1 && ResearchTableAssessmentService.TRAINED_MODEL
+        boolean trained = cases.size() == 1 && ResearchModelIdentity.MODEL_KEY
                 .equals(cases.path("seven").path("request").path("modelKey").asText());
         String token = System.getenv("RESEARCH_TABLE_TEST_TOKEN");
         if (pythonPort < 1 || pythonPort > 65535 || token == null || token.isBlank()) {
