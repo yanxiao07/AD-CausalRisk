@@ -51,6 +51,7 @@ class DoctorAssessmentRequests {
     private final JdbcTemplate jdbc;
     private final CurrentArchiveQuality quality;
     private final ResearchTableAssessmentService assessments;
+    private final ResearchTableSnapshots snapshots;
     private final ControlledResearchCompletion permission;
     private final ResearchTableClient client;
     private final ResearchTableProtocol protocol;
@@ -58,12 +59,14 @@ class DoctorAssessmentRequests {
     private final TransactionTemplate transaction;
 
     DoctorAssessmentRequests(JdbcTemplate jdbc, CurrentArchiveQuality quality,
-            ResearchTableAssessmentService assessments, ControlledResearchCompletion permission,
+            ResearchTableAssessmentService assessments, ResearchTableSnapshots snapshots,
+            ControlledResearchCompletion permission,
             ResearchTableProtocol protocol, ResearchTableClient client, SyntheticCareIdentity syntheticCare,
             PlatformTransactionManager manager) {
         this.jdbc = jdbc;
         this.quality = quality;
         this.assessments = assessments;
+        this.snapshots = snapshots;
         this.permission = permission;
         this.protocol = protocol;
         this.client = client;
@@ -148,11 +151,11 @@ class DoctorAssessmentRequests {
                 if (!auto) return null;
                 var snapshot = fixture(subjectId, gate, actor.userId(), current);
                 if (snapshot != null) return snapshot.taskId() == null ? snapshot : null;
-                long id = assessments.registerCareFixture(subjectId, gate.visit(), actor);
+                long id = snapshots.registerCareFixture(subjectId, gate.visit(), actor);
                 return new Candidate(id, null, "PENDING", null, null, null);
             });
             if (pending != null && ("SYNCED".equals(pending.sync())
-                    || "SYNCED".equals(assessments.syncCareFixture(pending.id(), actor)))) {
+                    || "SYNCED".equals(snapshots.syncCareFixture(pending.id(), actor)))) {
                 assessments.submitDoctorFixture(pending.id(), subjectId, actor);
             }
         } else if (archive.controlled()) {

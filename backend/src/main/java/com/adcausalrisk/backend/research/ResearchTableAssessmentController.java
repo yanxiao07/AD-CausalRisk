@@ -18,12 +18,15 @@ import java.io.IOException;
 @RequestMapping("/api/research/table-assessment-tasks")
 public class ResearchTableAssessmentController {
     private final ResearchTableAssessmentService service;
+    private final ResearchTableSnapshots snapshots;
     private final ResearchTableProtocol protocol;
     private final ResearchReportExportService exports;
 
-    ResearchTableAssessmentController(ResearchTableAssessmentService service, ResearchTableProtocol protocol,
+    ResearchTableAssessmentController(ResearchTableAssessmentService service, ResearchTableSnapshots snapshots,
+                                      ResearchTableProtocol protocol,
                                       ResearchReportExportService exports) {
         this.service = service;
+        this.snapshots = snapshots;
         this.protocol = protocol;
         this.exports = exports;
     }
@@ -71,7 +74,7 @@ public class ResearchTableAssessmentController {
                                            @RequestParam(defaultValue = "1") int page,
                                            @RequestParam(defaultValue = "20") int pageSize,
                                            Authentication auth) {
-        return Envelope.success(service.doctorIntakeHistory(subjectId, page, pageSize,
+        return Envelope.success(snapshots.doctorIntakeHistory(subjectId, page, pageSize,
                 (AppUserPrincipal) auth.getPrincipal()));
     }
 
@@ -80,7 +83,7 @@ public class ResearchTableAssessmentController {
         if (intake.indexDate() == null || intake.features() == null) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "请输入评估日期和七项模型输入");
         }
-        return Envelope.success(service.recordDoctorIntake(intake.subjectId(), intake.features(),
+        return Envelope.success(snapshots.recordDoctorIntake(intake.subjectId(), intake.features(),
                 intake.indexDate(), (AppUserPrincipal) auth.getPrincipal()));
     }
 
@@ -102,7 +105,7 @@ public class ResearchTableAssessmentController {
         AppUserPrincipal principal = (AppUserPrincipal) auth.getPrincipal();
         JsonNode request = payload.path("request");
         if (request.isObject()) {
-            var registration = service.registerAndSync(subject.longValue(), request, principal);
+            var registration = snapshots.registerAndSync(subject.longValue(), request, principal);
             return Envelope.success(new SnapshotRegistration(
                     registration.snapshotId(), registration.hostSyncStatus()));
         }
@@ -111,7 +114,7 @@ public class ResearchTableAssessmentController {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR,
                     "请提供 features 七变量数据");
         }
-        var registration = service.registerManualAndSync(
+        var registration = snapshots.registerManualAndSync(
                 subject.longValue(), features,
                 text(payload, "indexDate"), text(payload, "dataVersion"), text(payload, "runId"),
                 principal);
@@ -148,7 +151,7 @@ public class ResearchTableAssessmentController {
         if (file.isEmpty() || file.getSize() > 30000) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "请上传不超过 30,000 字节的 CSV");
         }
-        return Envelope.success(service.modelCsv(file.getBytes(), preview, (AppUserPrincipal) auth.getPrincipal()));
+        return Envelope.success(snapshots.modelCsv(file.getBytes(), preview, (AppUserPrincipal) auth.getPrincipal()));
     }
 
     @GetMapping("/summary")
@@ -163,7 +166,7 @@ public class ResearchTableAssessmentController {
 
     @PostMapping("/snapshots/migrate")
     public Envelope<?> migrateLegacySnapshots(Authentication auth) {
-        return Envelope.success(service.migrateLegacySnapshots((AppUserPrincipal) auth.getPrincipal()));
+        return Envelope.success(snapshots.migrateLegacySnapshots((AppUserPrincipal) auth.getPrincipal()));
     }
 
     @PostMapping("/snapshots/{id}/sync")
@@ -172,7 +175,7 @@ public class ResearchTableAssessmentController {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
         AppUserPrincipal principal = (AppUserPrincipal) auth.getPrincipal();
-        return Envelope.success(new SnapshotRegistration(id, service.syncToHost(id, principal)));
+        return Envelope.success(new SnapshotRegistration(id, snapshots.syncToHost(id, principal)));
     }
 
     @PostMapping("/snapshots/{id}/re-register")
@@ -181,7 +184,7 @@ public class ResearchTableAssessmentController {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
         AppUserPrincipal principal = (AppUserPrincipal) auth.getPrincipal();
-        var registration = service.reRegister(id, principal);
+        var registration = snapshots.reRegister(id, principal);
         return Envelope.success(new SnapshotRegistration(
                 registration.snapshotId(), registration.hostSyncStatus()));
     }
@@ -196,13 +199,13 @@ public class ResearchTableAssessmentController {
         if (subjectId <= 0) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
-        return Envelope.success(service.snapshots(subjectId, (AppUserPrincipal) auth.getPrincipal()));
+        return Envelope.success(snapshots.snapshots(subjectId, (AppUserPrincipal) auth.getPrincipal()));
     }
 
     @GetMapping("/intake-state")
     public Envelope<?> intakeState(@RequestParam long subjectId, Authentication auth) {
         return Envelope.success(java.util.Map.of("status",
-                service.intakeState(subjectId, (AppUserPrincipal) auth.getPrincipal())));
+                snapshots.intakeState(subjectId, (AppUserPrincipal) auth.getPrincipal())));
     }
 
     @GetMapping("/history")

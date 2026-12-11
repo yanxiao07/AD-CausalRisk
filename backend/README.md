@@ -125,6 +125,8 @@ V25 新增补件单。医生从 `BLOCKED` 或已复核为 `NEEDS_DATA` 的原任
 
 ## 表格研究评估适配
 
+Java 的 `ResearchTableSnapshots` 负责快照登记、同步及提交前的资料准入。`ResearchTableAssessmentService` 在任务事务内核对归属、冻结绑定和幂等键。首次提交与重试事务提交后，由 `ResearchTaskExecution` 调用宿主、校验回执及按执行编号写入结果。`ResearchTaskLease` 负责领取初次执行和重试租约。
+
 | 操作 | 调用方式 |
 | --- | --- |
 | 可用快照 | `GET /api/research/table-assessment-tasks/snapshots?subjectId={id}`，返回该用户获准的快照及已保存任务编号。 |

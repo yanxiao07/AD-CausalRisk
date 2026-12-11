@@ -127,6 +127,11 @@ public class SubjectAccessPolicy {
         return granted.contains(subjectId);
     }
 
+    /** Explicit object grant, independent of any role-wide archive rights. */
+    public boolean hasExplicitManageGrant(long userId, Long subjectId) {
+        return permissionRepository.findPermissionTypes(subjectId, userId).contains(PermissionType.MANAGE);
+    }
+
     /**
      * Whether the principal may <b>modify</b> this subject ({@code PATCH
      * /api/subjects/{subjectId}}).
@@ -141,8 +146,7 @@ public class SubjectAccessPolicy {
         }
         if (isCareArchive(subjectId)) {
             return principal.roleCodes().contains("ADMIN") || (principal.roleCodes().contains("DOCTOR")
-                    && permissionRepository.findPermissionTypes(subjectId, principal.userId())
-                    .contains(PermissionType.MANAGE));
+                    && hasExplicitManageGrant(principal.userId(), subjectId));
         }
         if (hasFullVisibility(principal)) {
             return true;
@@ -151,9 +155,7 @@ public class SubjectAccessPolicy {
                 && !principal.roleCodes().contains("RESEARCHER")) {
             return false;
         }
-        return permissionRepository
-                .findPermissionTypes(subjectId, principal.userId())
-                .contains(PermissionType.MANAGE);
+        return hasExplicitManageGrant(principal.userId(), subjectId);
     }
 
     /**
