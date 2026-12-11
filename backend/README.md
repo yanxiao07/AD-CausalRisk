@@ -14,7 +14,7 @@ Java负责会话、对象授权、资料、导入、质量、持久化任务/结
 
 ## 构建与验证
 
-需要 JDK21。Windows 运行 `.\mvnw.cmd -B -ntp verify`，Linux/macOS 运行 `./mvnw -B -ntp verify`。测试使用 H2 MySQL 兼容模式，核对当前 OpenAPI 的 184 个操作与实际路由。覆盖输入范围、历史非法快照出站阻断、当前验证快照回读及扩展指标解析回归。研究适配测试使用隔离环回宿主、公开构造请求与响应；实际模型调用与模拟客户端分别验收。
+需要 JDK21。Windows 运行 `.\mvnw.cmd -B -ntp verify`，Linux/macOS 运行 `./mvnw -B -ntp verify`。测试使用 H2 MySQL 兼容模式，核对当前 OpenAPI 的 185 个操作与实际路由。覆盖输入范围、历史非法快照出站阻断、当前验证快照回读及扩展指标解析回归。研究适配测试使用隔离环回宿主、公开构造请求与响应；实际模型调用与模拟客户端分别验收。
 
 Java 有一项跨语言快照检查使用仓库根目录的 `.venv/Scripts/python.exe`。在 Windows 上先按[项目验证步骤](../README.md#验证与升级)创建 `.venv` 并安装锁定依赖，即可运行该项。其他环境可执行同节的公开 HTTP 契约验证。
 

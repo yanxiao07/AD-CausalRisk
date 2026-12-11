@@ -125,6 +125,8 @@
             </details>
           </DataCard>
 
+          <ExperimentConfigDownloads :packages="catalog.experimentConfigs" />
+
           <DataCard title="封存报告" padding="none">
             <el-empty v-if="!(catalog.reports || []).length" description="没有登记的研究报告" />
             <el-table v-else :data="catalog.reports" class="table" row-key="key" @row-click="openReport">
@@ -276,6 +278,7 @@
 
 <script setup>
 import ValidationCohort from '@/components/assessment/ValidationCohort.vue'
+import ExperimentConfigDownloads from '@/components/assessment/ExperimentConfigDownloads.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'

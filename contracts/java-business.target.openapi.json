@@ -9603,6 +9603,53 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "experimentConfigs": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "table",
+                                  "graph"
+                                ]
+                              },
+                              "filename": {
+                                "type": "string",
+                                "enum": [
+                                  "table-package.json",
+                                  "graph-package.json"
+                                ]
+                              },
+                              "schemaVersion": {
+                                "type": "string",
+                                "enum": [
+                                  "research-experiment-config-v1",
+                                  "research-graph-experiment-config-v1"
+                                ]
+                              },
+                              "available": {
+                                "type": "boolean"
+                              },
+                              "sha256": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "pattern": "^[a-f0-9]{64}$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "filename",
+                              "schemaVersion",
+                              "available",
+                              "sha256"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
@@ -9612,7 +9659,8 @@
                         "reports",
                         "predictionAdmission",
                         "monitoringAdmission",
-                        "limitations"
+                        "limitations",
+                        "experimentConfigs"
                       ],
                       "additionalProperties": false
                     },
@@ -9662,6 +9710,109 @@
           },
           "403": {
             "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/research/evidence/experiment-configs/{kind}": {
+      "get": {
+        "summary": "下载已发布的表格或图实验配置包",
+        "description": "沿用研究证据权限。校验独立留存的 SHA-256 后返回原始字节，仅用于复现登记。",
+        "operationId": "downloadResearchExperimentConfig",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "table",
+                "graph"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已核验摘要的 JSON 附件",
+            "headers": {
+              "Content-Disposition": {
+                "required": true,
+                "description": "固定配置包附件名",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Content-SHA256": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
+              },
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数/业务失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "配置包未发布或完整性核验失败",
             "content": {
               "application/json": {
                 "schema": {

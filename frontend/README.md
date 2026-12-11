@@ -89,3 +89,7 @@ node scripts/e2e-account-windows.mjs
 图谱检查默认访问 5204；若沿用 5199，设置 `E2E_BASE=http://127.0.0.1:5199` 后运行 `node scripts/e2e-graph-interaction.mjs`。
 
 角色、任务渲染和图谱交互脚本使用构造接口数据；`scripts/e2e-live.mjs` 保留原规则评估的历史回归场景。当前模型演示走上面的评估页流程。
+
+### 实验配置包浏览器验收
+
+在独立人工实例按[发布配置说明](../docs/Research_Experiment_Config.md#通过研究员工作台下载)设置两个配置包。启动接入该 Java 的 Vite 后，设置 `E2E_BASE_URL`、`E2E_CHROME` 以及隔离示例账号密码 `E2E_DEMO_PASSWORD`，运行 `node scripts/e2e-experiment-configs.mjs`。如指定 `E2E_DOWNLOAD_ROOT`，使用空的测试目录。脚本通过真实 Java 会话下载两类配置，核验文件摘要、浏览器拒绝传输字节篡改及服务端权限。

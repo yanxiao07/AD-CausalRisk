@@ -23,6 +23,27 @@ export function getResearchEvidence() {
   return request.get('/research/evidence')
 }
 
+export async function fetchExperimentConfig({ kind, sha256 }) {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error('请通过 HTTPS 或本机地址下载，以便核验摘要')
+  }
+  const response = await fetch(`/api/research/evidence/experiment-configs/${encodeURIComponent(kind)}`, {
+    credentials: 'include',
+    cache: 'no-store'
+  })
+  if (response.status === 401) throw new Error('登录已过期，请重新登录后下载')
+  if (response.status === 403) throw new Error('当前账号无权下载实验配置')
+  if (!response.ok) throw new Error('配置包暂不可用，请刷新证据目录后重试')
+  const bytes = await response.arrayBuffer()
+  if (bytes.byteLength === 0 || bytes.byteLength > 8192 || response.headers.get('X-Content-SHA256') !== sha256) {
+    throw new Error('配置包与目录摘要不符，请刷新证据目录后重试')
+  }
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  const actual = Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('')
+  if (actual !== sha256) throw new Error('配置包内容未通过 SHA-256 核验，请刷新后重试')
+  return new Blob([bytes], { type: 'application/json' })
+}
+
 export function getResearchReport(key) {
   return request.get(`/research/evidence/${key}`)
 }
