@@ -9,7 +9,8 @@
     "build:raw": "vite build",
     "preview": "vite preview",
     "test:task-page": "node scripts/e2e-task-list.mjs",
-    "test:e2e:core": "node scripts/e2e-core-pages.mjs"
+    "test:e2e:core": "node scripts/e2e-core-pages.mjs",
+    "test:e2e:ci": "node scripts/run-browser-regressions.mjs"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",
