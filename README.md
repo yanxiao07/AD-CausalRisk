@@ -81,7 +81,7 @@ Set-Location AD-CausalRisk
 
 ### 启动 Java 与 Vue
 
-在终端一从仓库根目录启动 Java。以下使用专用演练文件库，Flyway 初始化 V1–V54。H2 驱动由 Maven 测试依赖提供，所以演练命令显式加载该类路径。
+在终端一从仓库根目录启动 Java。以下使用专用演练文件库，Flyway 初始化 V1–V55。演练命令显式加载 H2 所在的 Maven 类路径。
 
 ```powershell
 Set-Location backend
@@ -104,6 +104,8 @@ npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
 本机演练账号为 `doctor`、`researcher`、`admin` 和 `patient`，初始演练口令为 `DemoPass!2026`。医生在「我的患者 → 新建患者档案」使用普通编号，例如 `OP-001`。保存访视后可质控、登记评估申请、申请患者账号并安排随访。默认配置的普通评估申请显示「等待可用模型」。管理员发放账号后，使用该新账号查看对应档案的复诊。演练账号仅用于回环环境。
+
+FR-25 人工批次监测可在专用回环实例启用，见[联合生命周期监测](docs/Lifecycle_Monitoring.md#人工批次工作台)。
 
 MySQL 部署使用专用 schema 和数据库账号，配置方式见 [Java 后端](backend/README.md) 与 [MySQL 8 验收及恢复](docs/MySQL8_Acceptance.md)。
 
@@ -155,7 +157,7 @@ Pop-Location
 
 | 范围 | 交付状态 |
 | --- | --- |
-| Java / Vue / Python | 当前 Java OpenAPI 包含 185 个操作，迁移至 V54。现有本地验收覆盖 Vue 构建、13 项核心浏览器场景和 816 项 Python 检查。远端结果见仓库 Actions。 |
+| Java / Vue / Python | 当前 Java OpenAPI 包含 188 个操作，迁移至 V55。现有本地验收覆盖 Vue 构建、13 项核心浏览器场景和 816 项 Python 检查。远端结果见仓库 Actions。 |
 | 数据库与角色联调 | H2 和隔离 MySQL 8.0.46 验证过升级、查询和持久化。Edge 用人工档案走过账号交接、CSV、实际 Python 推理、报告、发布、撤回及复诊。 |
 | 科研 | 已有七变量和十变量表格基线。当前解释展示同一次预测的输入贡献及局限。个人因果识别、图引导的预测增益和独立队列有效性仍需科研证据。 |
 | 医院与患者应用 | 真实回顾性病例需取得同次访视的原始来源、量表完成、独立质控及使用和执行许可。老年用户真机试用、医院号源、HIS、消息通知和正式部署仍待对应验收。 |

@@ -69,6 +69,10 @@ app:
     dir: ${ADCR_MODEL_REPOSITORY_DIR:runtime/model-repository}
 
 research:
+  monitoring:
+    constructed-enabled: ${RESEARCH_MONITORING_CONSTRUCTED_ENABLED:false}
+    python: ${RESEARCH_MONITORING_PYTHON:}
+    workspace: ${RESEARCH_MONITORING_WORKSPACE:}
   experiment-config:
     directory: ${RESEARCH_EXPERIMENT_CONFIG_DIR:}
     table-sha256: ${RESEARCH_EXPERIMENT_CONFIG_TABLE_SHA256:}

@@ -83,7 +83,7 @@ class SchemaMigrationTest {
                     "patient_consent_record", "patient_card_draft_preview",
                     "research_project", "research_project_member", "patient_conclusion_template",
                     "validation_grant_batch", "research_cohort_version", "research_cohort_case",
-                    "validation_case_prediction", "validation_workflow_event",
+                    "validation_case_prediction", "validation_workflow_event", "research_monitoring_run",
                     "patient", "patient_merge_operation", "patient_merge_member",
                     "notification", "audit_payload", "follow_up_batch_operation",
                     "subject_observation");
@@ -114,7 +114,7 @@ class SchemaMigrationTest {
                         "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17",
                         "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33",
                         "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47", "48",
-                        "49", "50", "51", "52", "53", "54");
+                        "49", "50", "51", "52", "53", "54", "55");
     }
 
     @Test
@@ -159,7 +159,7 @@ class SchemaMigrationTest {
                     INSERT INTO follow_up_batch_operation(id,idempotency_key,created_by,created_at,result_json)
                     VALUES (?,?,?,CURRENT_TIMESTAMP,?)
                     """, id, "legacy-batch", admin, "[]");
-            assertThat(Flyway.configure().dataSource(source).load().migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(Flyway.configure().dataSource(source).load().migrate().migrationsExecuted).isEqualTo(2);
             assertThat(legacy.queryForMap("SELECT request_sha256,result_json FROM follow_up_batch_operation WHERE id=?", id))
                     .containsEntry("request_sha256", null).containsEntry("result_json", "[]");
         } finally {
@@ -265,7 +265,7 @@ class SchemaMigrationTest {
 
     @Test
     void baselineDefinesExactlyTheExpectedTables() throws SQLException {
-        assertThat(BASELINE_TABLES).hasSize(51).doesNotHaveDuplicates();
+        assertThat(BASELINE_TABLES).hasSize(52).doesNotHaveDuplicates();
 
         assertThat(applicationTables())
                 .containsExactlyInAnyOrderElementsOf(

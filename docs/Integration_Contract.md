@@ -49,7 +49,9 @@ python_service/deepagent_contract.py负责输入校验和四阶段编排 demo_sc
 
 联调时从同一提交取得服务源码、契约和示例 避免混用不同版本。
 
-Java 业务接口见 [OpenAPI](../contracts/java-business.target.openapi.json)，共 **185 个操作**，含责任医生交接、患者说明模板与发布、七变量测试快照、研究项目与授权、批次验证预览/登记、冻结队列、双模型比较、验证病例流转、医生工作台/care gap、患者主索引、通知、审计 payload、数据更正、到期授权与批量随访。V42 以 `validation_case_prediction` 保存同一档案、不同 artifact 的预测，使比较接口读取同一冻结病例集。患者结果由 Java 过滤，研究任务复核和患者说明发布分别记录。成功 Envelope 和 Python AgentResult 格式不同。
+Java 业务接口见 [OpenAPI](../contracts/java-business.target.openapi.json)，共 **188 个操作**，含责任医生交接、患者说明模板与发布、七变量测试快照、研究项目与授权、批次验证预览/登记、冻结队列、双模型比较、验证病例流转、医生工作台/care gap、患者主索引、通知、审计 payload、数据更正、到期授权与批量随访。V42 以 `validation_case_prediction` 保存同一档案、不同 artifact 的预测，使比较接口读取同一冻结病例集。患者结果由 Java 过滤，研究任务复核和患者说明发布分别记录。成功 Envelope 和 Python AgentResult 格式不同。
+
+FR-25 人工监测通过 `GET /api/research/monitoring` 返回预登记批次与本人历史，`POST /api/research/monitoring/runs` 接收参考和待评批次 ID，`GET /api/research/monitoring/runs/{id}` 回读本人回执。同一研究员和批次对复用该人工样例版本下的已有回执。V55 记录选择、状态与聚合输出。功能仅在显式启用的隔离演练库开放。
 
 证据目录的 `experimentConfigs` 列出表格和图配置的发布状态以及可用包的 SHA-256。授权研究员或管理员可从 `GET /api/research/evidence/experiment-configs/{kind}` 下载（`table` 或 `graph`）。响应带固定附件名、`X-Content-SHA256` 和 `Cache-Control: no-store`。未登录、角色受限及包完整性失败分别返回 401、403 和 503。Java 记录成功下载审计，配置包不改变研究执行许可。
 
