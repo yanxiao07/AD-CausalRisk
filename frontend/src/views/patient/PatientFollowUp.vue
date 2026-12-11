@@ -91,6 +91,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { cancelFollowUp, getMyFollowUp, respondToFollowUp } from '@/api/patients.js'
 import { noPatientArchive, noUpcomingVisit, visitUnavailable } from '@/utils/patientFollowUpStatus.js'
 import { formatDateTime, parseInstant } from '@/utils/datetime.js'
+import { saveBlob } from '@/utils/attachments.js'
 
 const router = useRouter()
 const followUp = ref(null)
@@ -255,11 +256,7 @@ function addToCalendar() {
     'END:VCALENDAR'
   ]
   const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' })
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(blob)
-  link.download = `复诊提醒-${start.toISOString().slice(0, 10)}.ics`
-  link.click()
-  URL.revokeObjectURL(link.href)
+  saveBlob(blob, `复诊提醒-${start.toISOString().slice(0, 10)}.ics`)
 }
 
 onMounted(load)

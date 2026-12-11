@@ -65,6 +65,16 @@ npm run build
 
 旧 `POST /api/assessment-tasks` 和 `/submit` 已退出新评估。已有历史报告链接继续打开原报告，训练模型的结果按冻结快照回读。请求与响应字段以 [Java OpenAPI](../contracts/java-business.target.openapi.json) 为准。
 
+档案抽屉按标签读取历史。打开概览时只请求档案、评估摘要、任务摘要和随访，复核记录在打开「档案记录」后读取。若提示复核记录不完整，可点「重试失败记录」补取缺失项。用人工接口响应验证时，在回环 Vite 实例运行 `node scripts/e2e-archive-history.mjs --partial-failure`，可用 `E2E_BASE_URL` 与 `E2E_CHROME` 指定实例和浏览器。用例覆盖首屏请求数、单条失败重试及切换档案后的迟到响应。
+
+医生和研究员的报告、档案及相关列表按上海业务时区显示时间。带时区的时间戳保留其原始时间点，Java 返回的无时区时间戳按 UTC 读取。完整日期和省略年份的列表格式各自保留，空值显示为 `—`，仅有日历日期的访视记录保留日期。运行 `node --test scripts/business-dates.test.mjs` 验证格式化规则。在回环 Vite 实例运行 `node scripts/e2e-business-dates.mjs`，可用 `E2E_BASE_URL` 和 `E2E_CHROME` 配置，以人工响应验证三个浏览器时区下的九个页面。
+
+### 前端 CI 浏览器回归
+
+在 `frontend` 运行 `npm ci` 后执行 `npm run test:e2e:ci`。入口自动启动和关闭回环 Vite，使用 Edge 拦截 API 并返回人工数据，无需 Java、Python 或数据库。Windows 默认使用已安装的 Edge。其他环境可设置 `E2E_CHROME` 为 Edge 或 Chromium 的可执行文件路径。
+
+入口依次运行日期单测、三个时区的日期页面检查、档案正常流程与单条 503 恢复，以及附件下载、权限错误提示和保存前摘要核验。任一子测试退出非零会让整个入口和 GitHub Actions 的 `Frontend browser regression` 作业失败。Ubuntu 的 Vue 构建继续作为独立作业执行。
+
 研究证据页的「研究表格评估」使用 `ResearchBatchAssessment`：按同步状态筛选、多选快照、批量提交并持久化任务历史；未同步快照会被阻止并提示。列表或提交返回 503 时提示“当前未配置研究宿主，请联系管理员配置研究宿主。”。旧批量评估和异步提交入口已移除，纯 DOCTOR 账号不再显示研究评估表单。
 
 ## 浏览器检查

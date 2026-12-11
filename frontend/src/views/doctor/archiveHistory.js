@@ -16,7 +16,7 @@ export function createArchiveHistory(assessments) {
   const latest = assessments.slice(0, HISTORY_LIMIT)
   const detailRequests = new Map()
   const windowRequests = new Map()
-  let reviewRequest
+  const reviewRequests = new Map()
 
   const detail = id => reuseRequest(detailRequests, id, getAssessment)
   const predictionWindow = taskId => taskId
@@ -31,15 +31,18 @@ export function createArchiveHistory(assessments) {
     return Object.fromEntries(entries)
   }
 
-  function reviews() {
-    reviewRequest ??= Promise.allSettled(latest.map(item => getAssessmentReviews(item.assessmentId)))
-      .then(results => results.flatMap((result, index) => {
-        if (result.status !== 'fulfilled' || !Array.isArray(result.value)) return []
-        return result.value
-          .filter(review => review?.reviewedAt)
-          .map(review => ({ ...review, assessmentId: review.assessmentId ?? latest[index].assessmentId }))
-      }))
-    return reviewRequest
+  async function reviews() {
+    const results = await Promise.allSettled(latest.map(({ assessmentId }) =>
+      reuseRequest(reviewRequests, assessmentId, async id => {
+        const records = await getAssessmentReviews(id)
+        if (!Array.isArray(records)) throw new Error('Invalid review history')
+        return records.filter(review => review?.reviewedAt)
+          .map(review => ({ ...review, assessmentId: review.assessmentId ?? id }))
+      })))
+    return {
+      items: results.flatMap(result => result.status === 'fulfilled' ? result.value : []),
+      failedCount: results.filter(result => result.status === 'rejected').length
+    }
   }
 
   return { detail, predictionWindow, windows, reviews }

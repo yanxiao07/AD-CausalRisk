@@ -283,6 +283,7 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { formatDateTime as formatTime } from '@/utils/datetime.js'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Refresh, Timer, User, WarningFilled } from '@element-plus/icons-vue'
@@ -454,20 +455,6 @@ async function submitBatch() {
 /** 请求序号守卫：切换受试者/视图时只认最后一次查询 */
 let requestSeq = 0
 let allSeq = 0
-
-const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit'
-})
-
-function formatTime(value) {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : timeFormatter.format(date)
-}
 
 const businessDateFormatter = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit'

@@ -1,5 +1,15 @@
 const NAIVE_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?$/
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/
+const DATE_TIME_OPTIONS = {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit'
+}
+const dateTimeFormatter = new Intl.DateTimeFormat('zh-CN', DATE_TIME_OPTIONS)
+const shortDateTimeFormatter = new Intl.DateTimeFormat('zh-CN', { ...DATE_TIME_OPTIONS, year: undefined })
 
 /**
  * Parse timestamps returned by the Java API.
@@ -19,18 +29,16 @@ export function parseInstant(value) {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
-export function formatDateTime(value, options = {}) {
+export function formatDateTime(value, options) {
   const date = parseInstant(value)
   if (!date) return '—'
-  return new Intl.DateTimeFormat('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    ...options
-  }).format(date)
+  const formatter = options ? new Intl.DateTimeFormat('zh-CN', { ...DATE_TIME_OPTIONS, ...options }) : dateTimeFormatter
+  return formatter.format(date)
+}
+
+export function formatShortDateTime(value) {
+  const date = parseInstant(value)
+  return date ? shortDateTimeFormatter.format(date) : '—'
 }
 
 export function formatDate(value) {
