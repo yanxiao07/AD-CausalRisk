@@ -101,7 +101,7 @@ export function getAssessment(assessmentId) {
  * 每行：{ id, assessmentId, reviewerId, decision, comment, reviewedAt, reviewerName }
  */
 export function getAssessmentReviews(assessmentId) {
-  return request.get(`/assessments/${assessmentId}/reviews`)
+  return request.get(`/assessments/${assessmentId}/reviews`, { silent: true })
 }
 
 /** POST /api/assessments/{assessmentId}/review —— comment 必填（≤2000 字）。 */

@@ -319,6 +319,7 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
+import { formatShortDateTime as formatTime } from '@/utils/datetime.js'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Cpu, Download, Promotion, Refresh, Search, WarningFilled } from '@element-plus/icons-vue'
@@ -430,19 +431,6 @@ const STAGE_LABELS = {
 }
 
 const stageLabel = (key) => STAGE_LABELS[key] || key
-
-const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit'
-})
-
-function formatTime(value) {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : timeFormatter.format(date)
-}
 
 function summarize(summary) {
   if (!summary || typeof summary !== 'object') return '—'

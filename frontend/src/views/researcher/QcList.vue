@@ -198,6 +198,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
+import { formatShortDateTime as formatTime } from '@/utils/datetime.js'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Checked, Refresh, Search, WarningFilled } from '@element-plus/icons-vue'
@@ -231,19 +232,6 @@ const batchResult = ref(null)
 
 /** 请求序号守卫：翻页/切筛选时只认最后一次查询 */
 let requestSeq = 0
-
-const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit'
-})
-
-function formatTime(value) {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : timeFormatter.format(date)
-}
 
 /** issues 在库里是 JSON 字符串（如 ["缺失 MMSE"]），兼容已是数组的情况。 */
 function issuesOf(row) {

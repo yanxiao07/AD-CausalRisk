@@ -103,6 +103,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
+import { formatDateTime as formatTime } from '@/utils/datetime.js'
 import { useRoute, useRouter } from 'vue-router'
 import { Document, Refresh, WarningFilled } from '@element-plus/icons-vue'
 import PageHeader from '@/components/common/PageHeader.vue'
@@ -136,19 +137,6 @@ const researchError = ref('')
 const showSampleReportLink = computed(() => !doctorView.value && scope.value === CONTROLLED_RESEARCH && !researchLoading.value
   && !researchError.value && researchItems.value.every(row => row.status !== 'COMPLETED'))
 let researchSeq = 0
-
-const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit'
-})
-
-function formatTime(value) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : timeFormatter.format(date)
-}
 
 function statusLabel(status) {
   return (

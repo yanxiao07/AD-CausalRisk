@@ -385,6 +385,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
+import { formatShortDateTime as formatTime } from '@/utils/datetime.js'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Document, Refresh, WarningFilled } from '@element-plus/icons-vue'
@@ -459,19 +460,6 @@ const canReviewLegacy = ref(false)
 
 /** 列表请求序号：翻页/刷新竞态时只接受最新一次响应 */
 let requestSeq = 0
-
-const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit'
-})
-
-function formatTime(value) {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : timeFormatter.format(date)
-}
 
 function reviewLabel(status) {
   return (

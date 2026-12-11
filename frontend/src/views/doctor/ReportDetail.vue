@@ -154,6 +154,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { formatDateTime as formatTime } from '@/utils/datetime.js'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowDown, Download, Printer, Refresh, WarningFilled } from '@element-plus/icons-vue'
@@ -205,19 +206,6 @@ const reviewLabel = computed(
       REJECTED: '已驳回'
     })[report.value?.reviewStatus] || '—'
 )
-
-const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit'
-})
-
-function formatTime(value) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : timeFormatter.format(date)
-}
 
 async function load() {
   const id = Number(route.params.assessmentId)

@@ -424,13 +424,25 @@
           <el-skeleton v-if="timelineLoading && timeline.length === 0" :rows="4" animated />
 
           <EmptyState
-            v-else-if="timeline.length === 0"
+            v-else-if="timeline.length === 0 && !reviewHistoryLoading && !reviewHistoryFailedCount"
             :icon="Timer"
             title="还没有生命周期记录"
             description="建档、访视、评估、复核与随访事件会按时间汇总在这里。"
           />
 
           <p v-if="reviewHistoryLoading" class="timeline__empty-hint" role="status">正在读取复核记录…</p>
+          <el-alert
+            v-if="reviewHistoryFailedCount"
+            class="timeline__review-warning"
+            :title="`还有 ${reviewHistoryFailedCount} 份评估的复核记录未能加载，当前记录不完整。`"
+            type="warning"
+            :closable="false"
+            show-icon
+          >
+            <el-button size="small" :loading="reviewHistoryLoading" @click="retryReviewHistory">
+              重试失败记录
+            </el-button>
+          </el-alert>
           <el-timeline v-if="timeline.length" class="timeline">
             <el-timeline-item
               v-for="event in timeline"
@@ -833,7 +845,6 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
-  ChatDotRound,
   CopyDocument,
   DataAnalysis,
   Document,
@@ -870,17 +881,15 @@ import GraphDiffDialog from '@/components/subject/GraphDiffDialog.vue'
 import QualityCheckDialog from '@/components/subject/QualityCheckDialog.vue'
 import DoctorIntakeDialog from '@/components/assessment/DoctorIntakeDialog.vue'
 import DoctorAssessmentRequest from '@/components/assessment/DoctorAssessmentRequest.vue'
-import { getSubjectCapabilities, getSubjectDetail, listSubjects } from '@/api/subjects.js'
-import { listFollowUps } from '@/api/followups.js'
-import { listResearchReports } from '@/api/research.js'
+import { getSubjectDetail, listSubjects } from '@/api/subjects.js'
 import ResearchScopeSelect from '@/components/assessment/ResearchScopeSelect.vue'
 import ValidationFollowUp from '@/components/assessment/ValidationFollowUp.vue'
 import CareGapCard from '@/components/doctor/CareGapCard.vue'
 import DoctorValidationCandidateDialog from '@/components/doctor/DoctorValidationCandidateDialog.vue'
 import { CARE_WORKFLOW, CONSTRUCTED_VALIDATION, CONTROLLED_RESEARCH, researchScope, subjectResearchScope } from '@/utils/researchResults.js'
 import { getPatientOnboardingStatus, onboardingQualityLabel, requestPatientAccount } from '@/api/patientAccountRequests.js'
-import { listAssessments, listAssessmentTasks } from '@/api/assessments.js'
-import { createArchiveHistory } from './archiveHistory.js'
+import { formatDateTime as formatTime } from '@/utils/datetime.js'
+import { formatScore, reviewStatusLabel, useArchiveDrawer } from './useArchiveDrawer.js'
 import { useUserStore } from '@/stores/user.js'
 import { useTableKeyboard } from '@/composables/useTableKeyboard.js'
 import { useEscapeToClose } from '@/composables/useEscapeToClose.js'
@@ -891,7 +900,6 @@ const userStore = useUserStore()
 const doctorView = computed(() => userStore.primaryRole === 'DOCTOR')
 const showLegacy = computed(() => route.query.tab === 'legacy')
 const scope = computed(() => researchScope(route.query.dataScope))
-let researchSeq = 0
 
 const items = ref([])
 const total = ref(0)
@@ -931,10 +939,13 @@ async function copySubjectCode(code) {
 }
 const isCareArchive = computed(() => selected.value?.dataVersion?.startsWith('care-'))
 const reportScope = computed(() => subjectResearchScope(selected.value))
-const visits = ref([])
-const archiveFeatures = ref(null)
-const followUps = ref([])
-const followUpLoading = ref(false)
+const {
+  visits, archiveFeatures, followUps, followUpLoading, subjectCapabilities,
+  drawerTab, researchArchive, researchLoading, researchError, reportLibrary, reportWindows,
+  timeline, timelineLoading, activeEvent, assessmentDetail, assessmentDetailLoading,
+  reviewHistoryLoading, reviewHistoryFailedCount, previewOpen, previewItem, previewDetail,
+  previewLoading, previewWindow, openArchive, loadTimeline, retryReviewHistory, selectEvent, openPreview
+} = useArchiveDrawer({ selected, drawerOpen, showLegacy, doctorView, reportScope })
 const followUpDialogOpen = ref(false)
 
 // ---- 档案维护：新建 / 编辑 / 补录 / 图谱对比 ----
@@ -953,10 +964,6 @@ const graphDiffOpen = ref(false)
 const qualityCheckOpen = ref(false)
 const correctionOpen = ref(false)
 const correctionVisit = ref(null)
-const subjectCapabilities = ref(null)
-let capabilitiesRequest = 0
-let timelineRequest = 0
-let archiveHistory = null
 
 /**
  * 建档与新建/补录只对 ADMIN / RESEARCHER 开放（后端 SubjectAccessPolicy.canCreate）。
@@ -991,7 +998,7 @@ async function loadAccountStatus() {
   accountStatus.value = null
   accountStatusError.value = ''
   accountStatusLoading.value = false
-  if (!subjectId || !userStore.hasRole('DOCTOR') || !canEditSubject.value) return
+  if (!drawerOpen.value || !subjectId || !userStore.hasRole('DOCTOR') || !canEditSubject.value) return
   accountStatusLoading.value = true
   try {
     const status = await getPatientOnboardingStatus(subjectId)
@@ -1026,7 +1033,7 @@ const canEditSubject = computed(
 const canQualityCheck = computed(
   () => canManageSubject.value || subjectCapabilities.value?.readRaw === true
 )
-watch([() => selected.value?.id, canEditSubject], loadAccountStatus)
+watch([drawerOpen, () => selected.value?.id, canEditSubject], loadAccountStatus)
 watch([visitDialogOpen, featureDialogOpen, correctionOpen, observationDialogOpen], (next, previous) => {
   if (previous.some((open, index) => open && !next[index])) onArchiveQualityChecked()
 })
@@ -1037,18 +1044,6 @@ watch(intakeOpen, (open, previous) => {
 function onArchiveQualityChecked() {
   assessmentRequestRevision.value++
   loadAccountStatus()
-}
-
-async function loadSubjectCapabilities(subjectId) {
-  const sequence = ++capabilitiesRequest
-  subjectCapabilities.value = null
-  if (!subjectId) return
-  try {
-    const capabilities = await getSubjectCapabilities(subjectId)
-    if (sequence === capabilitiesRequest) subjectCapabilities.value = capabilities
-  } catch {
-    // 能力探测失败时按最小权限处理（隐藏编辑入口）
-  }
 }
 
 function openCreateSubject() {
@@ -1145,37 +1140,10 @@ function onCorrectionSaved() {
   loadTimeline()
 }
 
-// ---- 患者 360° 时间线 ----
-const baseEvents = ref([])
-const reviewEvents = ref([])
-const reviewHistoryLoading = ref(false)
-const timeline = computed(() => [...baseEvents.value, ...reviewEvents.value].sort((a, b) => {
-  const timeA = Date.parse(a.at)
-  const timeB = Date.parse(b.at)
-  return (Number.isNaN(timeB) ? -Infinity : timeB) - (Number.isNaN(timeA) ? -Infinity : timeA)
-}))
-const timelineLoading = ref(false)
-const activeEvent = ref(null)
-const assessmentDetail = ref(null)
-const assessmentDetailLoading = ref(false)
 const isNarrow = ref(false)
 const drawerSize = computed(() => (isNarrow.value ? '100%' : '760px'))
 
-// ---- 档案库（Tabs） ----
-const drawerTab = ref('overview')
-const researchArchive = ref([])
-const researchLoading = ref(false)
-const researchError = ref('')
-const reportLibrary = ref([])
 const reportSort = ref('timeDesc')
-const reportWindows = ref({})
-const previewOpen = ref(false)
-const previewItem = ref(null)
-const previewDetail = ref(null)
-const previewLoading = ref(false)
-/** 预测窗口来自任务输入快照（AgentResult 不含该字段） */
-const previewWindow = ref(null)
-
 const RISK_RANK = { HIGH: 3, MEDIUM: 2, LOW: 1, UNAVAILABLE: 0 }
 
 /** 报告库排序：时间或风险等级（同等级再按时间倒序）。 */
@@ -1285,42 +1253,12 @@ async function load() {  const seq = (requestSeq += 1)
 }
 
 function openDrawer(row) {
-  if (selected.value?.id !== row?.id) {
-    intakeOpen.value = false
-    visits.value = []
-    archiveFeatures.value = null
-    baseEvents.value = []
-    followUps.value = []
-    reportLibrary.value = []
-  }
+  if (selected.value?.id !== row?.id) intakeOpen.value = false
   selected.value = row
   drawerOpen.value = true
-  activeEvent.value = null
-  assessmentDetail.value = null
-  loadTimeline()
-  loadSubjectCapabilities(row?.id)
+  openArchive()
   // 打开哪个档案就写到 URL：从报告/图谱返回时可以直接恢复抽屉
   if (row?.id) router.replace({ query: { ...route.query, subjectId: String(row.id) } })
-}
-
-/** 模型验证结果 Tab：按受试者读取研究任务归档，只读。 */
-async function loadResearchArchive() {
-  const id = selected.value?.id
-  if (!id) return
-  const sequence = ++researchSeq
-  researchArchive.value = []
-  researchLoading.value = true
-  researchError.value = ''
-  try {
-    const page = await listResearchReports({
-      subjectId: id, dataScope: doctorView.value ? undefined : reportScope.value, pageSize: 50
-    })
-    if (sequence === researchSeq) researchArchive.value = page?.items || []
-  } catch (problem) {
-    if (sequence === researchSeq) researchError.value = problem?.message || '评估报告加载失败，请稍后重试'
-  } finally {
-    if (sequence === researchSeq) researchLoading.value = false
-  }
 }
 
 function openLatestGraph() {
@@ -1335,24 +1273,8 @@ function researchCif(value) {
     : '—'
 }
 
-watch([drawerTab, () => selected.value?.id, reportScope], ([tab]) => {
-  if (tab === 'research') loadResearchArchive()
-  if (drawerOpen.value) loadArchiveTab(tab, archiveHistory)
-})
-
 // 关闭抽屉时清掉 URL 上的 subjectId
 watch(drawerOpen, (open) => {
-  if (!open) {
-    researchSeq += 1
-    capabilitiesRequest += 1
-    timelineRequest += 1
-    archiveHistory = null
-    previewOpen.value = false
-    reviewHistoryLoading.value = false
-    researchArchive.value = []
-    researchError.value = ''
-    drawerTab.value = 'overview'
-  }
   if (open || !route.query.subjectId) return
   const query = { ...route.query }
   delete query.subjectId
@@ -1380,275 +1302,9 @@ useEscapeToClose(
     qualityCheckOpen.value
 )
 
-const TASK_STATUS = {
-  PENDING: '排队中',
-  RUNNING: '计算中',
-  COMPLETED: '已完成',
-  FAILED: '失败',
-  CANCELLED: '已取消',
-  BLOCKED: '被阻断'
-}
-const REVIEW_STATUS = {
-  PENDING: '待复核',
-  ACKNOWLEDGED: '已确认',
-  NEEDS_DATA: '要求补充数据',
-  REJECTED: '已驳回'
-}
-const RISK_LEVEL = { HIGH: '高风险', MEDIUM: '中风险', LOW: '低风险', UNAVAILABLE: '不可用' }
-const FOLLOWUP_STATUS = { PLANNED: '已计划', COMPLETED: '已完成', CANCELLED: '已取消' }
-
-function taskStatusLabel(status) {
-  return TASK_STATUS[status] || status || '—'
-}
-function reviewStatusLabel(status) {
-  return REVIEW_STATUS[status] || status || '—'
-}
-function riskLabel(level) {
-  return RISK_LEVEL[level] || level || '不可用'
-}
-function followUpStatusLabel(status) {
-  return FOLLOWUP_STATUS[status] || status || '—'
-}
-
-function formatScore(item) {
-  const value =
-    typeof item?.riskScore === 'number'
-      ? item.riskScore
-      : typeof item?.agentResult?.riskScore === 'number'
-        ? item.agentResult.riskScore
-        : null
-  return value === null ? '不可用' : `${(value * 100).toFixed(1)}%`
-}
-
-// 首屏只读取基础档案与摘要。预测窗口和复核记录在对应标签可见时补齐。
-async function loadTimeline() {
-  const subjectId = selected.value?.id
-  if (!subjectId) return
-  const sequence = ++timelineRequest
-  archiveHistory = null
-  reviewEvents.value = []
-  reportWindows.value = {}
-  reviewHistoryLoading.value = false
-  previewOpen.value = false
-  timelineLoading.value = true
-  followUpLoading.value = true
-  activeEvent.value = null
-  assessmentDetail.value = null
-  assessmentDetailLoading.value = false
-  try {
-    const [detailRes, assessRes, taskRes, followRes] = await Promise.allSettled([
-      getSubjectDetail(subjectId),
-      showLegacy.value ? listAssessments({ subjectId, pageSize: 100 }) : null,
-      showLegacy.value ? listAssessmentTasks({ subjectId, pageSize: 100 }) : null,
-      listFollowUps(subjectId)
-    ])
-    // 抽屉已经切到别人：丢弃过期响应
-    if (sequence !== timelineRequest) return
-
-    const detail = detailRes.status === 'fulfilled' ? detailRes.value : null
-    visits.value = Array.isArray(detail?.visits) ? detail.visits : []
-    archiveFeatures.value = Array.isArray(detail?.features) ? detail.features : null
-    const followList =
-      followRes.status === 'fulfilled' && Array.isArray(followRes.value) ? followRes.value : []
-    followUps.value = followList
-      .slice()
-      .sort((a, b) => new Date(a.scheduledAt) - new Date(b.scheduledAt))
-
-    const assessments =
-      assessRes.status === 'fulfilled' && Array.isArray(assessRes.value?.items)
-        ? assessRes.value.items
-        : []
-    reportLibrary.value = assessments
-    const tasks =
-      taskRes.status === 'fulfilled' && Array.isArray(taskRes.value?.items)
-        ? taskRes.value.items
-        : []
-    const taskById = new Map(tasks.map((task) => [task.taskId, task]))
-
-    const events = []
-    const subject = detail?.subject || selected.value
-
-    if (subject?.createdAt) {
-      events.push({
-        key: 'SUBJECT-' + subject.id,
-        type: 'SUBJECT',
-        at: subject.createdAt,
-        timeLabel: formatTime(subject.createdAt),
-        color: '#909399',
-        icon: DocumentAdd,
-        typeLabel: '建档',
-        summary: `建档 ${subject.subjectCode || ''}`.trim(),
-        detail: `别名 ${subject.alias || '—'} · 数据版本 ${subject.dataVersion || '—'}`
-      })
-    }
-
-    for (const visit of visits.value) {
-      events.push({
-        key: 'VISIT-' + visit.id,
-        type: 'VISIT',
-        at: visit.visitDate,
-        timeLabel: formatTime(visit.visitDate),
-        color: '#13c2c2',
-        icon: FirstAidKit,
-        typeLabel: '就诊',
-        summary: `就诊 ${visit.visitCode || ''}`.trim(),
-        detail: [
-          visit.mmse !== null && visit.mmse !== undefined ? `MMSE ${visit.mmse}` : '',
-          visit.moca !== null && visit.moca !== undefined ? `MoCA ${visit.moca}` : '',
-          visit.cdrSb !== null && visit.cdrSb !== undefined ? `CDR-SB ${visit.cdrSb}` : ''
-        ]
-          .filter(Boolean)
-          .join(' · '),
-        visit
-      })
-    }
-
-    for (const assessment of assessments) {
-      const task = taskById.get(assessment.taskId)
-      const level = assessment.riskLevel || 'UNAVAILABLE'
-      events.push({
-        key: 'ASSESSMENT-' + assessment.assessmentId,
-        type: 'ASSESSMENT',
-        at: assessment.createdAt,
-        timeLabel: formatTime(assessment.createdAt),
-        color: level === 'HIGH' ? '#f56c6c' : '#409eff',
-        icon: DataAnalysis,
-        typeLabel: '评估',
-        summary: `评估 #${assessment.assessmentId} · ${formatScore(assessment)} · ${riskLabel(level)}`,
-        detail: `任务 #${assessment.taskId}${
-          task?.status ? ` · 任务状态 ${taskStatusLabel(task.status)}` : ''
-        } · 复核 ${reviewStatusLabel(assessment.reviewStatus)}`,
-        statusType: level,
-        assessmentId: assessment.assessmentId,
-        raw: assessment
-      })
-    }
-
-    for (const followUp of followList) {
-      const overdue =
-        followUp.status === 'PLANNED' &&
-        followUp.scheduledAt &&
-        new Date(followUp.scheduledAt).getTime() < Date.now()
-      events.push({
-        key: 'FOLLOWUP-' + followUp.id,
-        type: 'FOLLOWUP',
-        at: followUp.scheduledAt,
-        timeLabel: formatTime(followUp.scheduledAt),
-        color: followUp.status === 'CANCELLED' ? '#909399' : overdue ? '#f56c6c' : '#67c23a',
-        icon: Timer,
-        typeLabel: '随访',
-        summary: `随访：${followUp.purpose || '未填写目的'}`,
-        detail: overdue ? '已逾期' : '',
-        statusType: followUp.status,
-        statusLabel: followUpStatusLabel(followUp.status),
-        followUp
-      })
-    }
-
-    baseEvents.value = events
-    archiveHistory = createArchiveHistory(assessments)
-    loadArchiveTab(drawerTab.value, archiveHistory)
-  } catch {
-    if (sequence === timelineRequest) {
-      baseEvents.value = []
-      reportLibrary.value = []
-      visits.value = []
-      archiveFeatures.value = null
-      followUps.value = []
-    }
-  } finally {
-    if (sequence === timelineRequest) {
-      timelineLoading.value = false
-      followUpLoading.value = false
-    }
-  }
-}
-
-async function loadArchiveTab(tab, history) {
-  if (!history) return
-  if (tab === 'reports') {
-    const windows = await history.windows()
-    if (archiveHistory === history) reportWindows.value = { ...reportWindows.value, ...windows }
-  } else if (tab === 'lifecycle') {
-    reviewHistoryLoading.value = true
-    try {
-      const reviews = await history.reviews()
-      if (archiveHistory !== history) return
-      reviewEvents.value = reviews.map(review => {
-        const label = reviewStatusLabel(review.decision)
-        return {
-          key: 'REVIEW-' + review.id,
-          type: 'REVIEW',
-          at: review.reviewedAt,
-          timeLabel: formatTime(review.reviewedAt),
-          color: '#b37feb',
-          icon: ChatDotRound,
-          typeLabel: '复核',
-          summary: `复核 #${review.assessmentId}：${label}`,
-          detail: review.comment ? String(review.comment).slice(0, 80) : '',
-          comment: review.comment,
-          statusLabel: label,
-          statusType: review.decision,
-          reviewerName: review.reviewerName,
-          assessmentId: review.assessmentId
-        }
-      })
-    } finally {
-      if (archiveHistory === history) reviewHistoryLoading.value = false
-    }
-  }
-}
-
-async function selectEvent(event) {
-  activeEvent.value = event
-  const history = archiveHistory
-  if (!history || event.type !== 'ASSESSMENT' || !event.assessmentId) return
-
-  const isCurrent = () => archiveHistory === history && activeEvent.value?.key === event.key
-  assessmentDetailLoading.value = true
-  assessmentDetail.value = null
-  try {
-    const detail = await history.detail(event.assessmentId)
-    if (isCurrent()) assessmentDetail.value = detail
-  } catch {
-    if (isCurrent()) assessmentDetail.value = null
-  } finally {
-    if (isCurrent()) assessmentDetailLoading.value = false
-  }
-}
-
 function openReport(event) {
   const id = event?.assessmentId
   if (id) router.push(`/reports/${id}`)
-}
-
-async function openPreview(item) {
-  const history = archiveHistory
-  if (!history || !item?.assessmentId) return
-  const isCurrent = () => archiveHistory === history && previewOpen.value
-    && previewItem.value?.assessmentId === item.assessmentId
-
-  previewItem.value = item
-  previewOpen.value = true
-  previewLoading.value = true
-  previewDetail.value = null
-  previewWindow.value = null
-  try {
-    const detailRequest = history.detail(item.assessmentId)
-    const taskId = item.taskId || (await detailRequest)?.taskId
-    const [detail, window] = await Promise.all([
-      detailRequest, history.predictionWindow(taskId).catch(() => null)
-    ])
-    if (isCurrent()) {
-      previewDetail.value = detail
-      previewWindow.value = window
-      if (taskId) reportWindows.value[taskId] = window
-    }
-  } catch {
-    if (isCurrent()) previewDetail.value = null
-  } finally {
-    if (isCurrent()) previewLoading.value = false
-  }
 }
 
 function onAssessmentSubmitted(task) {
@@ -1658,20 +1314,6 @@ function onAssessmentSubmitted(task) {
 /** 新建随访成功：刷新随访列表与时间线。 */
 function onFollowUpCreated() {
   loadTimeline()
-}
-
-const timeFormatter = new Intl.DateTimeFormat('zh-CN', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit'
-})
-
-function formatTime(value) {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : timeFormatter.format(date)
 }
 
 function onResize() {
@@ -1693,7 +1335,9 @@ onMounted(async () => {
   }
   try {
     const detail = await getSubjectDetail(subjectId)
-    if (detail?.subject) openDrawer(detail.subject)
+    if (detail?.subject && !drawerOpen.value && Number(route.query.subjectId) === subjectId) {
+      openDrawer(detail.subject)
+    }
   } catch {
     // 无权限或档案不存在：保持列表视图
   }
@@ -1981,6 +1625,10 @@ onBeforeUnmount(() => {
   font-size: 12px;
   line-height: 1.7;
   color: var(--muted);
+}
+
+.timeline__review-warning {
+  margin: 12px 0;
 }
 
 /* ---- 选中事件详情 ---- */
