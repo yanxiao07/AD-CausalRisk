@@ -6,7 +6,7 @@ assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(new URL(base).hostname))
 const boundary = '2026-12-11T00:30:00Z'
 const samples = [boundary, '2026-12-11T00:30:00', '2026-12-11T08:30:00+08:00',
   '2026-12-11T16:05:00Z', null, '', 'invalid-date']
-const full = ['2026/12/11 08:31', '2026/12/11 08:30', '2026/12/11 08:30', '2026/12/12 00:05', '—', '—', '—']
+const full = ['2026/12/11 08:30', '2026/12/11 08:30', '2026/12/11 08:30', '2026/12/12 00:05', '—', '—', '—']
 const short = ['12/11 08:30', '12/11 08:30', '12/11 08:30', '12/12 00:05', '—', '—', '—']
 const subject = { id: 27, subjectCode: 'DEMO-DATES', alias: '人工时间', status: 'ACTIVE', createdAt: boundary }
 const rows = samples.map((value, index) => ({
