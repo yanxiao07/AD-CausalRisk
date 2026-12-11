@@ -1,4 +1,5 @@
 import request from './request.js'
+import { attachmentError, readAttachment, saveBlob } from '@/utils/attachments.js'
 
 /**
  * GET /api/reports/{assessmentId}
@@ -23,36 +24,17 @@ export async function downloadReport(assessmentId, { format = 'pdf', audience = 
   )
 
   if (!response.ok) {
-    let message =
+    const fallback =
       response.status === 401
         ? '登录已过期，请重新登录后再导出'
         : response.status === 403
           ? '当前账号无权导出该报告'
           : '报告导出失败，请稍后重试'
-    try {
-      const body = await response.json()
-      if (body?.message) message = body.message
-    } catch {
-      // 非 JSON 错误体：保留默认文案
-    }
-    const error = new Error(message)
+    const error = await attachmentError(response, fallback)
     error.code = response.status
     throw error
   }
 
-  const blob = await response.blob()
-  const disposition = response.headers.get('Content-Disposition') || ''
-  const match = /filename="?([^";]+)"?/i.exec(disposition)
-  const filename = match?.[1] || `assessment-${assessmentId}.${format}`
-
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  // 立即 revoke 会让部分浏览器（Safari）取消下载，延迟释放
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-  return filename
+  const { blob, filename } = await readAttachment(response, `assessment-${assessmentId}.${format}`)
+  return saveBlob(blob, filename)
 }

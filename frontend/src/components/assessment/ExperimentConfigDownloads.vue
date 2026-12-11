@@ -28,6 +28,7 @@
 import { reactive } from 'vue'
 import DataCard from '@/components/common/DataCard.vue'
 import { fetchExperimentConfig } from '@/api/research.js'
+import { saveBlob } from '@/utils/attachments.js'
 
 defineProps({ packages: { type: Array, default: () => [] } })
 
@@ -40,14 +41,7 @@ async function download(item) {
   messages[item.kind] = null
   try {
     const blob = await fetchExperimentConfig(item)
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = item.filename
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    saveBlob(blob, item.filename)
     messages[item.kind] = { success: 'SHA-256 核验通过，已开始下载。' }
   } catch (error) {
     messages[item.kind] = { error: error?.message || '下载失败，请稍后重试' }

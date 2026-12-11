@@ -240,6 +240,7 @@ import DataCard from '@/components/common/DataCard.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import { downloadResearchReport, getResearchReportTask, getValidationIndexStatus } from '@/api/research.js'
+import { saveBlob } from '@/utils/attachments.js'
 import { getSubjectCapabilities } from '@/api/subjects.js'
 import ResearchAttributionGraph from '@/components/assessment/ResearchAttributionGraph.vue'
 import ResearchAdmissionGuidance from '@/components/assessment/ResearchAdmissionGuidance.vue'
@@ -329,14 +330,7 @@ async function exportReport(format) {
   exporting.value = true
   try {
     const { blob, filename } = await downloadResearchReport(task.value.taskId, format)
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = filename
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    URL.revokeObjectURL(url)
+    saveBlob(blob, filename)
     ElMessage.success('报告已导出')
   } catch (problem) {
     ElMessage.error(problem?.message || '报告导出失败，请稍后重试')

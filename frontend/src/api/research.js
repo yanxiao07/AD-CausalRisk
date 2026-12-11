@@ -1,4 +1,5 @@
 import request from './request.js'
+import { attachmentError, readAttachment } from '@/utils/attachments.js'
 
 export const getPatientPublication = id => request.get(`/research/table-assessment-tasks/${id}/patient-publication`)
 export const getPatientConclusionTemplates = () => request.get('/patient-conclusion-templates')
@@ -154,23 +155,11 @@ export async function downloadResearchReport(taskId, format) {
     { credentials: 'include', headers: { Accept: '*/*' } }
   )
   if (!response.ok) {
-    let message = '报告导出失败，请稍后重试'
-    try {
-      const payload = await response.json()
-      message = payload?.message || message
-    } catch {
-      /* non-JSON error body */
-    }
-    const problem = new Error(message)
+    const problem = await attachmentError(response, '报告导出失败，请稍后重试')
     problem.httpStatus = response.status
     throw problem
   }
-  const disposition = response.headers.get('Content-Disposition') || ''
-  const match = /filename="?([^";]+)"?/i.exec(disposition)
-  return {
-    blob: await response.blob(),
-    filename: match?.[1] || `research-task-${taskId}.${format}`
-  }
+  return readAttachment(response, `research-task-${taskId}.${format}`)
 }
 
 /**

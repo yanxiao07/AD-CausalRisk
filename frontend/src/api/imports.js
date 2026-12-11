@@ -1,4 +1,5 @@
 import request from './request.js'
+import { attachmentError, readAttachment, saveBlob } from '@/utils/attachments.js'
 
 /**
  * POST /api/import-jobs（multipart/form-data）
@@ -62,35 +63,17 @@ export async function downloadImportErrors(jobId) {
   })
 
   if (!response.ok) {
-    let message =
+    const fallback =
       response.status === 401
         ? '登录已过期，请重新登录后再导出'
         : response.status === 403
           ? '当前账号无权导出该任务的错误明细'
           : '错误明细导出失败，请稍后重试'
-    try {
-      const body = await response.json()
-      if (body?.message) message = body.message
-    } catch {
-      // 非 JSON 错误体：保留默认文案
-    }
-    const problem = new Error(message)
+    const problem = await attachmentError(response, fallback)
     problem.code = response.status
     throw problem
   }
 
-  const blob = await response.blob()
-  const disposition = response.headers.get('Content-Disposition') || ''
-  const match = /filename="?([^";]+)"?/i.exec(disposition)
-  const filename = match?.[1] || `import-${jobId}-errors.csv`
-
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-  return filename
+  const { blob, filename } = await readAttachment(response, `import-${jobId}-errors.csv`)
+  return saveBlob(blob, filename)
 }
