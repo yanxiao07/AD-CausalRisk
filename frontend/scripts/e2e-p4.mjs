@@ -104,7 +104,9 @@ const browser = await puppeteer.launch({
 })
 
 async function loginAs(role, handler) {
-  const page = await browser.newPage()
+  const context = await browser.createBrowserContext()
+  const page = await context.newPage()
+  let signedIn = false
   await page.setViewport({ width: 1600, height: 1000 })
   const errors = []
   page.on('pageerror', (err) => errors.push(String(err).slice(0, 160)))
@@ -120,6 +122,10 @@ async function loginAs(role, handler) {
         body: envelope(custom.body)
       })
     }
+    if (path === '/api/auth/login') signedIn = true
+    if (path === '/api/me' && !signedIn) {
+      return req.respond({ status: 401, contentType: 'application/json', body: envelope(null) })
+    }
     if (path === '/api/auth/login' || path === '/api/me') {
       return req.respond({ status: 200, contentType: 'application/json', body: envelope(USERS[role]) })
     }
@@ -131,8 +137,6 @@ async function loginAs(role, handler) {
     return req.continue()
   })
 
-  await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' })
-  await page.evaluate(() => localStorage.clear())
   await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded' })
   await page.waitForSelector(`button[data-role="${role}"]`)
   await page.click(`button[data-role="${role}"]`)
@@ -156,7 +160,9 @@ try {
     }
     if (path === '/api/subjects') return { body: ADMIN_SUBJECTS }
     if (path === '/api/qc/stats') return { body: QC_STATS }
-    if (path === '/api/audit-logs') return { body: AUDIT }
+    if (path === '/api/audit-logs/page') {
+      return { body: { items: AUDIT, page: 1, pageSize: 8, total: AUDIT.length } }
+    }
     return null
   })
 
@@ -208,11 +214,11 @@ try {
   })
   await a.page.waitForSelector('.hcard__status', { timeout: 20000 })
   await a.page.waitForFunction(
-    () => document.body.textContent.includes('还未关联个人档案'),
+    () => document.body.textContent.includes('绑定健康档案后，可在这里查看医生发布的说明'),
     { timeout: 15000 }
   )
   const aText = await a.page.evaluate(() => document.querySelector('.patient-home')?.textContent.replace(/\s+/g, ' '))
-  check('患者未绑定 → 绑定提示文案', aText.includes('还未关联个人档案'), aText.slice(0, 40))
+  check('患者未绑定 → 绑定提示文案', aText.includes('绑定健康档案后，可在这里查看医生发布的说明'), aText.slice(0, 40))
   check('患者未绑定 → 无侧边栏', !(await a.page.evaluate(() => !!document.querySelector('aside.shell__aside'))), '')
   await a.page.screenshot({ path: join(shotDir, 'p4-patient-unbound.png'), fullPage: true })
   await a.page.close()
@@ -261,13 +267,13 @@ try {
     return null
   })
   await c.page.waitForFunction(
-    () => document.body.textContent.includes('暂时无法读取评估进度'),
+    () => document.body.textContent.includes('暂时无法读取医生说明'),
     { timeout: 20000 }
   )
   const cText = await c.page.evaluate(() => document.querySelector('.hcard--research button')?.textContent.trim())
   check('患者 403 → 可重试', /重新加载/.test(cText || ''), (cText || '').slice(0, 40))
   const cStatus = await c.page.evaluate(() => document.querySelector('.hcard--research .hcard__status')?.textContent.trim())
-  check('患者 403 → 状态文案一致', /暂时无法读取评估进度/.test(cStatus || ''), cStatus || '')
+  check('患者 403 → 状态文案一致', /暂时无法读取医生说明/.test(cStatus || ''), cStatus || '')
   await c.page.screenshot({ path: join(shotDir, 'p4-patient-403.png'), fullPage: true })
   await c.page.close()
 } finally {

@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.Semaphore;
@@ -45,6 +46,7 @@ final class ResearchMonitoringService {
     record Catalog(boolean enabled, List<Batch> references, List<Batch> currentBatches, List<Summary> runs) {}
     record Run(String id, String referenceBatchId, String currentBatchId, String status, Instant createdAt,
                String reasonCode, JsonNode result) {}
+    private record Pair(long owner, String reference, String current) {}
 
     private final JdbcTemplate jdbc;
     private final ResearchTableProtocol protocol;
@@ -54,6 +56,7 @@ final class ResearchMonitoringService {
     private final String python;
     private final Path workspace;
     private final Semaphore slots = new Semaphore(2);
+    private final ConcurrentHashMap<Pair, FutureTask<Run>> inFlight = new ConcurrentHashMap<>();
 
     ResearchMonitoringService(JdbcTemplate jdbc, ResearchTableProtocol protocol, AuditService audit, Clock clock,
             DataSource dataSource, @Value("${research.monitoring.constructed-enabled:false}") boolean enabled,
@@ -94,6 +97,19 @@ final class ResearchMonitoringService {
         if (!REFERENCE.equals(reference) || CURRENT_BATCHES.stream().noneMatch(batch -> batch.id().equals(current))) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "请选择已登记的参考批和待评批");
         }
+        var pair = new Pair(actor.userId(), reference, current);
+        var candidate = new FutureTask<>(() -> runPair(actor, reference, current));
+        var existing = inFlight.putIfAbsent(pair, candidate);
+        if (existing != null) return await(existing);
+        try {
+            candidate.run();
+            return await(candidate);
+        } finally {
+            inFlight.remove(pair, candidate);
+        }
+    }
+
+    private Run runPair(AppUserPrincipal actor, String reference, String current) {
         var existing = findPair(actor.userId(), reference, current);
         if (existing.isPresent()) return existing.get();
         var reply = calculate(reference, current);
@@ -112,6 +128,19 @@ final class ResearchMonitoringService {
         audit.recordQuietly(actor.userId(), "RESEARCH_MONITORING_RUN",
                 "runId=" + id + " status=" + reply.path("status").textValue());
         return get(actor, id);
+    }
+
+    private static Run await(FutureTask<Run> task) {
+        try {
+            return task.get();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        } catch (ExecutionException failure) {
+            if (failure.getCause() instanceof RuntimeException cause) throw cause;
+            if (failure.getCause() instanceof Error cause) throw cause;
+            throw unavailable();
+        }
     }
 
     Run get(AppUserPrincipal actor, String id) {

@@ -14,13 +14,16 @@
 from __future__ import annotations
 
 import os
-import queue
 import threading
+import time
+from collections import deque
+from concurrent.futures import CancelledError, Future
 
 from .spans import LABELS, SCHEMA
 
 MODEL_NAME = 'uie-nano'
 MAX_TEXT_LENGTH = 500
+MAX_PENDING_REQUESTS = 4
 
 
 class ModelUnavailable(RuntimeError):
@@ -30,11 +33,13 @@ class ModelUnavailable(RuntimeError):
 class UieExtractor:
     """懒加载抽取器：模型加载与推理都在同一个常驻线程里串行执行。"""
 
-    def __init__(self, model_dir=None, schema=None):
+    def __init__(self, model_dir=None, schema=None, request_timeout=None):
         self.model_dir = model_dir or os.environ.get('MEMO_UIE_MODEL_DIR') or MODEL_NAME
         self.schema = schema or SCHEMA
         self._taskflow = None
-        self._queue = queue.Queue()
+        self._pending = deque()
+        self._available = threading.Condition()
+        self._request_timeout = request_timeout
         self._worker = None
         self._worker_lock = threading.Lock()
         self._ready = threading.Event()
@@ -53,13 +58,16 @@ class UieExtractor:
 
     def _loop(self):
         while True:
-            text, reply = self._queue.get()
+            with self._available:
+                self._available.wait_for(lambda: self._pending)
+                text, deadline, reply = self._pending.popleft()
+                if deadline is not None and time.monotonic() >= deadline:
+                    reply.cancel()
+                    continue
             try:
-                reply['result'] = self._infer(text)
+                reply.set_result(self._infer(text))
             except Exception as failure:
-                reply['error'] = failure
-            finally:
-                reply['done'].set()
+                reply.set_exception(failure)
 
     def _infer(self, text):
         taskflow = self._load()
@@ -91,14 +99,27 @@ class UieExtractor:
         if len(text) > MAX_TEXT_LENGTH:
             # 超长文本不截断：截断会切掉半句，抽出来的片段反而对不上原文。
             raise ValueError('text 过长')
+        timeout = self._request_timeout if timeout is None else timeout
+        deadline = time.monotonic() + timeout if timeout is not None else None
         self._ensure_worker()
-        reply = {'done': threading.Event(), 'result': None, 'error': None}
-        self._queue.put((text, reply))
-        if not reply['done'].wait(timeout):
-            raise ModelUnavailable('uie 推理超时')
-        if reply['error'] is not None:
-            raise ModelUnavailable(f'uie 推理失败：{reply["error"]}') from reply['error']
-        return reply['result']
+        reply = Future()
+        job = (text, deadline, reply)
+        with self._available:
+            if len(self._pending) >= MAX_PENDING_REQUESTS:
+                raise ModelUnavailable('uie 推理队列已满')
+            self._pending.append(job)
+            self._available.notify()
+        try:
+            remaining = max(0, deadline - time.monotonic()) if deadline is not None else None
+            return reply.result(timeout=remaining)
+        except (CancelledError, TimeoutError) as failure:
+            with self._available:
+                if job in self._pending:
+                    self._pending.remove(job)
+                    reply.cancel()
+            raise ModelUnavailable('uie 推理超时') from failure
+        except Exception as failure:
+            raise ModelUnavailable(f'uie 推理失败：{failure}') from failure
 
 
 def supported_labels():

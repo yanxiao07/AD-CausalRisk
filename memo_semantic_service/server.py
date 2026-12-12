@@ -129,7 +129,8 @@ def main(argv=None):
     parser.add_argument('--port', type=int, default=8092)
     parser.add_argument('--model-dir', default=None)
     args = parser.parse_args(argv)
-    server = build(args.host, args.port, UieExtractor(model_dir=args.model_dir))
+    # 在 Java 的 2 秒读取期限前返回 503，让业务侧及时使用规则抽取。
+    server = build(args.host, args.port, UieExtractor(model_dir=args.model_dir, request_timeout=1.5))
     print(f'memo semantic service listening on http://{args.host}:{args.port}', flush=True)
     try:
         server.serve_forever()

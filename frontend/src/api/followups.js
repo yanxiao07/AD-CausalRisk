@@ -5,8 +5,8 @@ import request from './request.js'
  * 返回 FollowUpResult[]：{ id, subjectId, scheduledAt, purpose, status }
  * status ∈ PLANNED / COMPLETED / CANCELLED。
  */
-export function listFollowUps(subjectId) {
-  return request.get(`/subjects/${subjectId}/follow-ups`)
+export function listFollowUps(subjectId, { silent = false } = {}) {
+  return request.get(`/subjects/${subjectId}/follow-ups`, { silent })
 }
 
 /**

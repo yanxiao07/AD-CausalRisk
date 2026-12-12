@@ -540,20 +540,21 @@ async function loadSubjects(keyword = subjectKeyword) {
 }
 
 async function loadFollowUps() {
-  if (!subjectId.value) {
-    items.value = []
-    loadedSubjectId.value = null
-    return
-  }
-  // 请求序号：快速切换受试者时，慢的旧响应不能覆盖新受试者的随访表
+  // 清空选择也会使之前的请求失效。
   const seq = ++requestSeq
   const targetSubjectId = subjectId.value
+  error.value = ''
+  if (!targetSubjectId) {
+    items.value = []
+    loadedSubjectId.value = null
+    loading.value = false
+    return
+  }
   // 加载期间先摘掉数据身份，导出按钮随之禁用，避免"B 的编号 + A 的随访"
   loadedSubjectId.value = null
   loading.value = true
-  error.value = ''
   try {
-    const data = await listFollowUps(targetSubjectId)
+    const data = await listFollowUps(targetSubjectId, { silent: true })
     if (seq !== requestSeq) return
     items.value = (Array.isArray(data) ? data : [])
       .slice()

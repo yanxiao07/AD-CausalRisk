@@ -7,13 +7,14 @@
 import json
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
 from memo_semantic_service import server
 from memo_semantic_service.spans import flatten, normalize
-from memo_semantic_service.uie import ModelUnavailable
+from memo_semantic_service.uie import ModelUnavailable, UieExtractor
 
 HTTP = build_opener(ProxyHandler({}))
 
@@ -142,6 +143,43 @@ class ServerTests(unittest.TestCase):
         with self.assertRaises(HTTPError) as caught:
             self.post({'text': '明天'}, path='/api/memo/v1/nope')
         self.assertEqual(caught.exception.code, 404)
+
+    def test_timed_out_http_requests_leave_no_work_for_the_model(self):
+        entered = threading.Event()
+        release = threading.Event()
+        calls = []
+
+        class PausedExtractor(UieExtractor):
+            def _infer(self, text):
+                calls.append(text)
+                if text == '首个请求':
+                    entered.set()
+                    if not release.wait(5):
+                        raise RuntimeError('test did not release the worker')
+                return []
+
+        extractor = PausedExtractor(request_timeout=0.2)
+        self.httpd.RequestHandlerClass.extractor = extractor
+
+        def expect_timeout(text):
+            with self.assertRaises(HTTPError) as caught:
+                self.post({'text': text})
+            with caught.exception as response:
+                self.assertEqual(response.code, 503)
+                self.assertIn('超时', json.loads(response.read())['message'])
+
+        with ThreadPoolExecutor(max_workers=2) as callers:
+            try:
+                active = callers.submit(expect_timeout, '首个请求')
+                self.assertTrue(entered.wait(3))
+                queued = callers.submit(expect_timeout, '等待请求')
+                active.result(timeout=3)
+                queued.result(timeout=3)
+                self.assertEqual(calls, ['首个请求'])
+            finally:
+                release.set()
+        self.assertEqual(self.post({'text': '新请求'}), (200, {'spans': []}))
+        self.assertEqual(calls, ['首个请求', '新请求'])
 
     def test_server_builds_a_threading_http_server(self):
         self.assertIsInstance(self.httpd, ThreadingHTTPServer)
