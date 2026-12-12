@@ -145,7 +145,9 @@ class PatientConsentTimelineApiTest {
                         + " visit_location, preparation)"
                         + " VALUES (?, ?, ?, 'PLANNED', ?, ?, ?)",
                 subjectId,
-                java.sql.Timestamp.from(Instant.now().plusSeconds(86_400 * 20)),
+                // Exercise a timestamp containing the same digits as the raw MMSE.
+                java.sql.Timestamp.from(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.DAYS)
+                        .plusSeconds(86_400 * 20 + 27).plusMillis(500)),
                 "认知复查",
                 patientId,
                 "门诊三楼",
@@ -169,8 +171,13 @@ class PatientConsentTimelineApiTest {
         JsonNode visitRow = events.get(1);
         assertThat(visitRow.get("type").asText()).isEqualTo("VISIT");
         assertThat(visitRow.get("title").asText()).isEqualTo("访视 V1");
-        assertThat(visitRow.get("values")).as("患者账号不得读到原始量表值").isEmpty();
-        assertThat(events.toString()).as("原始量表值不得出现在时间轴").doesNotContain("27.5");
+        for (JsonNode event : events) {
+            assertThat(event.path("values").isArray()).as("时间轴应返回量表字段容器").isTrue();
+            assertThat(event.path("values")).as("患者账号不得读到原始量表值").isEmpty();
+            for (String field : new String[] {"title", "detail", "status"}) {
+                assertThat(event.path(field).asText("")).as("原始量表值不得出现在时间轴文案").doesNotContain("27.5");
+            }
+        }
 
         JsonNode detail =
                 bodyOf(mockMvc.perform(get("/api/subjects/{id}", subjectId).session(patient))
