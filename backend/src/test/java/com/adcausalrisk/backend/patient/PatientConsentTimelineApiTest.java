@@ -354,7 +354,13 @@ class PatientConsentTimelineApiTest {
 
         assertThat(summary).contains("验证排序较高").contains("不能判断您的真实患病风险");
         assertThat(summary).as("患者端不出现原始分数").doesNotContain("0.91");
-        assertThat(events.toString()).doesNotContain("0.91").doesNotContain("riskScore");
+        JsonNode assessment = events.get(0);
+        assertThat(assessment.path("values").isArray()).isTrue();
+        assertThat(assessment.path("values")).isEmpty();
+        assertThat(assessment.has("riskScore")).isFalse();
+        for (String field : new String[] {"title", "detail", "status"}) {
+            assertThat(assessment.path(field).asText("")).doesNotContain("0.91");
+        }
     }
 
     /** 未绑定档案时三个页面都必须给出「未绑定」的空态，而不是 500 或空白页。 */
@@ -410,7 +416,8 @@ class PatientConsentTimelineApiTest {
     }
 
     private void insertAcknowledgedAssessment() throws Exception {
-        java.sql.Timestamp now = java.sql.Timestamp.from(Instant.now());
+        // The timestamp is deliberately indistinguishable from the raw score in a substring search.
+        java.sql.Timestamp now = java.sql.Timestamp.from(Instant.parse("2026-03-01T09:00:30.910Z"));
         jdbc.update(
                 "INSERT INTO assessment_task (subject_id, status, request_digest, created_at, updated_at)"
                         + " VALUES (?, 'COMPLETED', ?, ?, ?)",
