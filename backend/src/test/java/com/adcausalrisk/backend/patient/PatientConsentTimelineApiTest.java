@@ -145,7 +145,9 @@ class PatientConsentTimelineApiTest {
                         + " visit_location, preparation)"
                         + " VALUES (?, ?, ?, 'PLANNED', ?, ?, ?)",
                 subjectId,
-                java.sql.Timestamp.from(Instant.now().plusSeconds(86_400 * 20)),
+                // Exercise a timestamp containing the same digits as the raw MMSE.
+                java.sql.Timestamp.from(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.DAYS)
+                        .plusSeconds(86_400 * 20 + 27).plusMillis(500)),
                 "认知复查",
                 patientId,
                 "门诊三楼",
@@ -169,8 +171,13 @@ class PatientConsentTimelineApiTest {
         JsonNode visitRow = events.get(1);
         assertThat(visitRow.get("type").asText()).isEqualTo("VISIT");
         assertThat(visitRow.get("title").asText()).isEqualTo("访视 V1");
-        assertThat(visitRow.get("values")).as("患者账号不得读到原始量表值").isEmpty();
-        assertThat(events.toString()).as("原始量表值不得出现在时间轴").doesNotContain("27.5");
+        for (JsonNode event : events) {
+            assertThat(event.path("values").isArray()).as("时间轴应返回量表字段容器").isTrue();
+            assertThat(event.path("values")).as("患者账号不得读到原始量表值").isEmpty();
+            for (String field : new String[] {"title", "detail", "status"}) {
+                assertThat(event.path(field).asText("")).as("原始量表值不得出现在时间轴文案").doesNotContain("27.5");
+            }
+        }
 
         JsonNode detail =
                 bodyOf(mockMvc.perform(get("/api/subjects/{id}", subjectId).session(patient))
@@ -347,7 +354,13 @@ class PatientConsentTimelineApiTest {
 
         assertThat(summary).contains("验证排序较高").contains("不能判断您的真实患病风险");
         assertThat(summary).as("患者端不出现原始分数").doesNotContain("0.91");
-        assertThat(events.toString()).doesNotContain("0.91").doesNotContain("riskScore");
+        JsonNode assessment = events.get(0);
+        assertThat(assessment.path("values").isArray()).isTrue();
+        assertThat(assessment.path("values")).isEmpty();
+        assertThat(assessment.has("riskScore")).isFalse();
+        for (String field : new String[] {"title", "detail", "status"}) {
+            assertThat(assessment.path(field).asText("")).doesNotContain("0.91");
+        }
     }
 
     /** 未绑定档案时三个页面都必须给出「未绑定」的空态，而不是 500 或空白页。 */
@@ -403,7 +416,8 @@ class PatientConsentTimelineApiTest {
     }
 
     private void insertAcknowledgedAssessment() throws Exception {
-        java.sql.Timestamp now = java.sql.Timestamp.from(Instant.now());
+        // The timestamp is deliberately indistinguishable from the raw score in a substring search.
+        java.sql.Timestamp now = java.sql.Timestamp.from(Instant.parse("2026-03-01T09:00:30.910Z"));
         jdbc.update(
                 "INSERT INTO assessment_task (subject_id, status, request_digest, created_at, updated_at)"
                         + " VALUES (?, 'COMPLETED', ?, ?, ?)",
