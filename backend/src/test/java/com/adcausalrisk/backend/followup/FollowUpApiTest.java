@@ -122,17 +122,11 @@ class FollowUpApiTest {
         assertThat(dbStatus(followUpId)).isEqualTo("COMPLETED");
     }
 
-    /** Scenario 3: the same row can then be cancelled; the database follows each transition. */
+    /** A planned appointment can be cancelled. */
     @Test
     void patchingToCancelledUpdatesTheRow() throws Exception {
         MockHttpSession admin = login("admin");
         long followUpId = createFollowUp(admin);
-
-        mockMvc.perform(patch("/api/follow-ups/" + followUpId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(statusJson("COMPLETED"))
-                        .session(admin))
-                .andExpect(status().isOk());
 
         JsonNode body = bodyOf(mockMvc.perform(patch("/api/follow-ups/" + followUpId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -143,6 +137,28 @@ class FollowUpApiTest {
 
         assertThat(body.get("data").get("status").asText()).isEqualTo("CANCELLED");
         assertThat(dbStatus(followUpId)).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void completedFollowUpCannotBeCancelledEvenWithMatchingRevision() throws Exception {
+        MockHttpSession admin = login("admin");
+        long followUpId = createFollowUp(admin);
+        String endpoint = "/api/follow-ups/" + followUpId;
+        JsonNode completed = bodyOf(mockMvc.perform(patch(endpoint)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"COMPLETED\",\"appointmentRevision\":0}")
+                        .session(admin))
+                .andExpect(status().isOk()).andReturn());
+        assertThat(completed.at("/data/appointmentRevision").asLong()).isZero();
+
+        for (String cancellation : List.of(
+                "{\"status\":\"CANCELLED\",\"appointmentRevision\":0}", statusJson("CANCELLED"))) {
+            JsonNode rejected = bodyOf(mockMvc.perform(patch(endpoint)
+                            .contentType(MediaType.APPLICATION_JSON).content(cancellation).session(admin))
+                    .andExpect(status().isConflict()).andReturn());
+            assertThat(rejected.path("errorCode").asText()).isEqualTo("TASK_STATE_CONFLICT");
+            assertThat(dbStatus(followUpId)).isEqualTo("COMPLETED");
+        }
     }
 
     /** A cancelled plan is terminal: it cannot be revived. */
@@ -161,11 +177,10 @@ class FollowUpApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusJson("COMPLETED"))
                         .session(admin))
-                .andExpect(status().isBadRequest())
+                .andExpect(status().isConflict())
                 .andReturn());
 
-        assertThat(body.get("errorCode").asText()).isEqualTo("VALIDATION_ERROR");
-        assertThat(body.get("message").asText()).contains("已取消的随访不可再变更");
+        assertThat(body.get("errorCode").asText()).isEqualTo("TASK_STATE_CONFLICT");
         assertThat(dbStatus(followUpId)).as("a refused transition must not change the row")
                 .isEqualTo("CANCELLED");
     }

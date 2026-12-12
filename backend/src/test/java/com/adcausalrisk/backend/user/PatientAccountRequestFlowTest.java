@@ -211,9 +211,24 @@ class PatientAccountRequestFlowTest {
                 subject, userId("doctor"));
         postAs(issue, admin, credentials).andExpect(status().isConflict());
         String handoff = PATH + "/" + request + "/responsible-doctor";
+        String candidatesContract = PATH + "/{id}/responsible-doctor/candidates";
+        String candidates = handoff + "/candidates";
+        mvc.perform(get(candidates).with(authentication(doctor))).andExpect(status().isForbidden());
+        mvc.perform(get(PATH + "/99999999/responsible-doctor/candidates").with(authentication(admin)))
+                .andExpect(status().isConflict());
+        var eligible = json.readTree(mvc.perform(get(candidates).with(authentication(admin)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        assertThat(ContractSchemas.validateResponse(eligible, candidatesContract, "get", 200)).isEmpty();
+        assertThat(eligible.path("data").size()).isEqualTo(1);
+        assertThat(eligible.at("/data/0/id").asLong()).isEqualTo(userId("research_doctor"));
+        assertThat(eligible.at("/data/0/displayName").asText()).isEqualTo("AAA其他医生");
         String handoffBody = json.createObjectNode().put("doctorId", userId("research_doctor"))
                 .put("identityVerified", true).toString();
         postAs(handoff, doctor, handoffBody).andExpect(status().isForbidden());
+        jdbc.update("UPDATE sys_user SET status='DISABLED' WHERE username='research_doctor'");
+        assertThat(data(mvc.perform(get(candidates).with(authentication(admin))))).isEmpty();
+        postAs(handoff, admin, handoffBody).andExpect(status().isConflict());
+        jdbc.update("UPDATE sys_user SET status='ACTIVE' WHERE username='research_doctor'");
         assertThat(data(postAs(handoff, admin, handoffBody)).path("status").asText()).isEqualTo("PENDING");
         long patientId = data(postAs(issue, admin, credentials)).path("userId").asLong();
         var patient = actor("demo-onboarding-patient", "PATIENT");

@@ -2,13 +2,13 @@
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import TestCase, mock
 from http.server import HTTPServer
 from threading import Thread
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import json
-import os
 import sys
 
 from research_runtime.dynamic_host import DynamicResearchHost
@@ -249,7 +249,8 @@ class DynamicHostCliTests(TestCase):
             manifest = Path(directory) / "manifest.json"
             manifest.write_text("{}", encoding="utf-8")
             digest = sha256(manifest.read_bytes()).hexdigest()
-            with mock.patch.dict(os.environ, {"RESEARCH_TABLE_TEST_TOKEN": ""}), \
+            # Mock the host's environment lookup without rebuilding the process environment.
+            with mock.patch.object(dynamic_host, "os", SimpleNamespace(environ={})), \
                     mock.patch.object(sys, "argv", [
                         "dynamic_host", "--manifest", str(manifest),
                         "--trusted-manifest-sha256", digest]):

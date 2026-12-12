@@ -15,7 +15,7 @@
 
         <div v-if="!editingContent" class="memo-original">
           <p class="memo-full-text">{{ memo.content }}</p>
-          <p class="memo-time">记录于 {{ formatTime(memo.createdAt) }}</p>
+          <p class="memo-time">记录于 {{ formatDateTime(memo.createdAt) }}</p>
           <div class="inline-actions">
             <el-button size="large" @click="startEdit">修改文字</el-button>
             <el-button size="large" type="danger" plain @click="confirmDelete">删除备忘</el-button>
@@ -108,7 +108,7 @@
         <div v-else class="review-done">
           <p class="hcard__value">今天没有需要复习的卡片</p>
           <p class="hcard__note">记住的卡片会按 1 / 3 / 7 天的间隔再次出现，到时间再来复习。</p>
-          <p v-if="nextDueLabel" class="hcard__note">这 {{ cards.length }} 张卡片的下次复习时间：{{ nextDueLabel }}</p>
+          <p v-if="nextDueLabel" class="hcard__note">下一次复习最早从 {{ nextDueLabel }} 开始。</p>
           <el-button type="primary" size="large" :loading="cardsState === 'loading'" @click="loadCards">检查有没有到期卡片</el-button>
         </div>
 
@@ -132,9 +132,10 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { formatDateTime, parseInstant } from '@/utils/datetime.js'
 import {
   getMyMemo,
   updateMemo,
@@ -192,21 +193,51 @@ const reviewPrompts = computed(() => distinctPrompts(cards.value))
 
 const currentCard = computed(() => reviewQueue.value[reviewIndex.value] || null)
 
-const nextDueLabel = computed(() => {
+const nextDueAt = computed(() => {
   const upcoming = cards.value
     .filter(c => c.nextReviewAt && !c.due)
-    .map(c => new Date(c.nextReviewAt).getTime())
-  if (upcoming.length === 0) return ''
-  const earliest = new Date(Math.min(...upcoming))
-  return `${earliest.getMonth() + 1} 月 ${earliest.getDate()} 日`
+    .map(c => parseInstant(c.nextReviewAt)?.getTime())
+    .filter(Number.isFinite)
+  return upcoming.length ? Math.min(...upcoming) : null
 })
 
-function formatTime(iso) {
-  if (!iso) return ''
-  const d = new Date(iso)
-  const pad = n => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
+const nextDueLabel = computed(() => {
+  if (nextDueAt.value === null) return ''
+  return formatDateTime(new Date(nextDueAt.value).toISOString())
+})
+
+const canRefreshDue = computed(() => viewState.value === 'ready' && cardsState.value === 'ready'
+  && !editingContent.value && !saving.value && !previewMode.value
+  && !generating.value && !confirming.value && reviewingCardId.value === null)
+
+watch([nextDueAt, canRefreshDue], ([due, ready], _previous, onCleanup) => {
+  if (due === null || !ready) return
+  const controller = new AbortController()
+  let timer
+  onCleanup(() => {
+    window.clearTimeout(timer)
+    controller.abort()
+  })
+
+  async function refreshDueCards() {
+    try {
+      // Use the browser clock to schedule the read. Only the server decides whether a card is due.
+      const latest = await getCardsForMemo(memoId.value, { signal: controller.signal, silent: true })
+      if (controller.signal.aborted || !canRefreshDue.value) return
+      const activeId = currentCard.value?.id
+      cards.value = latest
+      startReview(activeId)
+    } catch {
+      // Keep the visible queue if a background read fails.
+    }
+    if (!controller.signal.aborted && nextDueAt.value === due) {
+      timer = window.setTimeout(refreshDueCards, 5000)
+    }
+  }
+
+  timer = window.setTimeout(refreshDueCards, Math.max(0, Math.min(due - Date.now(), 2 ** 31 - 1)))
+})
+
 
 function stateLabel(s) {
   return { NEW: '新卡片', REVIEW: '复习中', MASTERED: '已延长复习间隔' }[s] || s
@@ -362,8 +393,13 @@ async function confirmPreview() {
   }
 }
 
-function startReview() {
+function startReview(activeId) {
   reviewQueue.value = cards.value.filter(card => card.due)
+  const activeIndex = reviewQueue.value.findIndex(card => card.id === activeId)
+  if (activeIndex >= 0) {
+    reviewIndex.value = activeIndex
+    return
+  }
   reviewIndex.value = reviewQueue.value.length > 0 ? 0 : -1
   showAnswer.value = false
 }

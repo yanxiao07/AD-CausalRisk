@@ -8,8 +8,8 @@ export function getMyDoctor() {
   return request.get('/patients/me/doctor')
 }
 
-export function getMyFollowUp() {
-  return request.get('/patients/me/follow-up')
+export function getMyFollowUp(options) {
+  return request.get('/patients/me/follow-up', options)
 }
 
 export function respondToFollowUp(id, appointmentRevision, action, note) {
@@ -91,12 +91,12 @@ export function generateCards(memoId, previewId, memoVersion, drafts) {
   )
 }
 
-export function getCardsForMemo(memoId) {
-  return request.get(`/patients/me/memos/${memoId}/cards`)
+export function getCardsForMemo(memoId, options) {
+  return request.get(`/patients/me/memos/${memoId}/cards`, options)
 }
 
-export function getDueCards() {
-  return request.get('/patients/me/flash-cards/due')
+export function getDueCards(options) {
+  return request.get('/patients/me/flash-cards/due', options)
 }
 
 export function reviewCard(memoId, cardId, action, reviewVersion) {

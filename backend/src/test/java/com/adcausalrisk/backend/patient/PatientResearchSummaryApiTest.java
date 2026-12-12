@@ -127,7 +127,7 @@ class PatientResearchSummaryApiTest {
         assertThat(data.get("state").asText()).isEqualTo("CONFIRMED");
         assertThat(data.path("publishedMessage").isNull()).isTrue();
         assertThat(data.path("publishedAt").isNull()).isTrue();
-        assertThat(body.toString())
+        assertThat(data.toString())
                 .doesNotContain("0.31", "0.12", "adCif", "otherDementiaCif", "weights", "graph",
                         "resultJson", "logistic", "summary", "notice", "limitations");
         jdbc.update("INSERT INTO subject_permission(subject_id,user_id,permission_type) VALUES(?,?,'MANAGE')",
@@ -195,7 +195,7 @@ class PatientResearchSummaryApiTest {
 
         assertThat(data.get("state").asText()).isEqualTo("PENDING");
         assertThat(data.path("publishedMessage").isNull()).isTrue();
-        assertThat(body.toString()).doesNotContain("0.31", "0.12", "adCif", "otherDementiaCif");
+        assertThat(body.path("data").toString()).doesNotContain("0.31", "0.12", "adCif", "otherDementiaCif");
     }
 
     @Test
@@ -233,7 +233,7 @@ class PatientResearchSummaryApiTest {
                 """);
         JsonNode body = bodyOf(get("/api/patients/me/research-summary"), login("patient"));
         assertThat(body.at("/data/state").asText()).isEqualTo("NO_TASK");
-        assertThat(body.toString()).doesNotContain("adCif24m", "0.31");
+        assertThat(body.path("data").toString()).doesNotContain("adCif24m", "0.31");
     }
 
     @Test

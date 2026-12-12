@@ -11,10 +11,16 @@
         记一件事
       </el-button>
 
-      <div v-if="dueCount > 0" class="review-tip" role="status">
-        <p class="review-tip__text">今天有 {{ dueCount }} 张卡片该复习了。</p>
+      <p v-if="dueState === 'loading'" class="hcard__note" role="status">正在检查到期卡片…</p>
+      <div v-else-if="dueState === 'degraded'" class="hcard__note" role="alert">
+        暂时无法检查到期卡片。
+        <el-button text class="hcard__retry" @click="loadDueCards">重新检查</el-button>
+      </div>
+      <div v-else-if="dueCount > 0" class="review-tip" role="status">
+        <p class="review-tip__text">本次查到 {{ dueCount }} 张到期卡片，可以从第一条备忘开始复习。</p>
         <el-button type="primary" size="large" @click="openMemoById(dueMemoId)">去复习</el-button>
       </div>
+      <p v-else class="hcard__note" role="status">目前没有到期的卡片。</p>
 
       <div v-if="loadState === 'loading'" class="hcard__note" role="status">正在读取备忘…</div>
       <div v-else-if="loadState === 'degraded'" class="hcard__note" role="alert">
@@ -29,7 +35,7 @@
         <li v-for="memo in memos" :key="memo.id" class="memo-item">
           <button type="button" class="memo-content" @click="openMemo(memo)">
             <p class="memo-text">{{ memo.content }}</p>
-            <p class="memo-time">{{ formatTime(memo.createdAt) }}</p>
+            <p class="memo-time">{{ formatDateTime(memo.createdAt) }}</p>
           </button>
           <div class="memo-actions">
             <el-button size="large" text @click="openMemo(memo)">查看 / 生成卡片</el-button>
@@ -59,6 +65,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { getMyMemos, createMemo, getDueCards } from '@/api/patients.js'
+import { formatDateTime } from '@/utils/datetime.js'
 
 const router = useRouter()
 const memos = ref([])
@@ -68,27 +75,27 @@ const newMemoContent = ref('')
 const saving = ref(false)
 const dueCount = ref(0)
 const dueMemoId = ref(null)
-
-function formatTime(iso) {
-  if (!iso) return ''
-  const d = new Date(iso)
-  const pad = n => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
+const dueState = ref('loading')
 
 async function loadMemos() {
   loadState.value = 'loading'
   try {
-    const [list, due] = await Promise.all([
-      getMyMemos(),
-      getDueCards().catch(() => [])
-    ])
-    memos.value = list
-    dueCount.value = due.length
-    dueMemoId.value = due.length > 0 ? due[0].memoId : null
+    memos.value = await getMyMemos()
     loadState.value = 'ready'
   } catch {
     loadState.value = 'degraded'
+  }
+}
+
+async function loadDueCards() {
+  dueState.value = 'loading'
+  try {
+    const due = await getDueCards({ silent: true })
+    dueCount.value = due.length
+    dueMemoId.value = due[0]?.memoId ?? null
+    dueState.value = 'ready'
+  } catch {
+    dueState.value = 'degraded'
   }
 }
 
@@ -125,7 +132,10 @@ function openMemoById(memoId) {
   router.push({ name: 'patient-memo-detail', params: { memoId } })
 }
 
-onMounted(loadMemos)
+onMounted(() => {
+  loadMemos()
+  loadDueCards()
+})
 </script>
 
 <style scoped>

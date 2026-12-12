@@ -18,6 +18,8 @@
       </template>
 
       <template v-else>
+        <p v-if="actionMessage" class="hcard__note booking-feedback" role="status">{{ actionMessage }}</p>
+        <p v-if="actionError" class="hcard__note booking-error" role="alert">{{ actionError }}</p>
         <p v-if="!appointment" class="hcard__value is-empty">{{ noUpcomingVisit }}</p>
         <template v-else>
           <p class="hcard__value" aria-live="polite">
@@ -29,9 +31,6 @@
             <div><dt>去哪里</dt><dd>{{ appointment.visitLocation || '请查看医院通知或联系就诊科室。' }}</dd></div>
             <div><dt>带什么</dt><dd>{{ appointment.preparation || '暂无具体准备事项，请以医院通知为准。' }}</dd></div>
           </dl>
-
-          <p v-if="actionMessage" class="hcard__note booking-feedback" role="status">{{ actionMessage }}</p>
-          <p v-if="actionError" class="hcard__note booking-error" role="alert">{{ actionError }}</p>
 
           <div v-if="canRespond" class="booking-actions">
             <button v-if="canAct && appointment.responseStatus !== 'CONFIRMED'" type="button" class="booking-button primary"
@@ -53,13 +52,15 @@
             </div>
           </form>
 
-          <div class="travel-actions">
-            <a v-if="appointment.visitLocation" class="booking-button" :href="routeUrl" target="_blank" rel="noopener">
-              查看路线
-            </a>
-            <button type="button" class="booking-button" @click="addToCalendar">加入手机日历</button>
-          </div>
-          <p class="hcard__note">「加入手机日历」会下载一个提醒文件，用手机打开即可导入，并在复诊前一天提醒您。</p>
+          <template v-if="canExportCalendar(appointment)">
+            <div class="travel-actions">
+              <a v-if="appointment.visitLocation" class="booking-button" :href="routeUrl" target="_blank" rel="noopener">
+                查看路线
+              </a>
+              <button type="button" class="booking-button" :disabled="busy" @click="addToCalendar">加入手机日历</button>
+            </div>
+            <p class="hcard__note">下载后可导入手机日历。预约改期或取消后，请在手机日历中删除旧提醒。</p>
+          </template>
         </template>
 
         <p v-if="followUp?.overdueCount > 0" class="hcard__note">
@@ -70,14 +71,14 @@
           <summary>其他复诊安排（{{ others.length }}）</summary>
           <ul class="appointment-list">
             <li v-for="item in others" :key="item.id">
-              <button type="button" class="booking-button" @click="select(item.id)">
+              <button type="button" class="booking-button" :disabled="busy" @click="select(item.id)">
                 {{ formatDateTime(item.scheduledAt) }} · {{ item.purpose }} · {{ stateOf(item) }}
               </button>
             </li>
           </ul>
         </details>
         <div v-if="selectedId != null" class="booking-actions">
-          <button type="button" class="booking-button" @click="select(null)">返回下次复诊</button>
+          <button type="button" class="booking-button" :disabled="busy" @click="select(null)">返回下次复诊</button>
         </div>
       </template>
     </section>
@@ -226,10 +227,36 @@ async function askCancel() {
   }
 }
 
-function addToCalendar() {
+function canExportCalendar(item) {
+  return item?.status === 'PLANNED' && item.canRespond && Boolean(parseInstant(item.scheduledAt))
+}
+
+async function addToCalendar() {
   const current = appointment.value
-  const start = parseInstant(current?.scheduledAt)
-  if (!current || !start) return
+  if (!canExportCalendar(current) || busy.value) return
+  busy.value = true
+  actionError.value = ''
+  actionMessage.value = ''
+  try {
+    followUp.value = await getMyFollowUp({ silent: true })
+    if (selectedId.value != null && !appointment.value) selectedId.value = null
+    const latest = appointment.value
+    if (!canExportCalendar(latest) || latest.id !== current.id
+        || latest.appointmentRevision !== current.appointmentRevision) {
+      rescheduleOpen.value = false
+      actionMessage.value = '复诊安排已更新，请核对页面上的最新安排。'
+      return
+    }
+    downloadCalendar(latest)
+  } catch {
+    actionError.value = '暂时无法核对最新复诊安排，请稍后再试。'
+  } finally {
+    busy.value = false
+  }
+}
+
+function downloadCalendar(current) {
+  const start = parseInstant(current.scheduledAt)
   const stamp = (date) => date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
   const end = new Date(start.getTime() + 60 * 60 * 1000)
   const summary = `复诊：${current.purpose || '医院复诊'}`

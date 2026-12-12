@@ -128,8 +128,12 @@ public class FollowUpPlan {
         if (status == null) {
             return;
         }
-        // The CHECK constraint only knows the three values; the transition rules live here so a
-        // cancelled plan cannot be revived and a completed one cannot fall back to PLANNED.
+        // A booking revision can remain unchanged when an operator records a terminal outcome.
+        // Competing terminal decisions must preserve the first outcome under the row lock.
+        if ((this.status == Status.COMPLETED && status == Status.CANCELLED)
+                || (this.status == Status.CANCELLED && status == Status.COMPLETED)) {
+            throw new BusinessException(ErrorCode.TASK_STATE_CONFLICT, "随访已完成或已取消，请刷新后核对");
+        }
         if (this.status == Status.CANCELLED) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "已取消的随访不可再变更");
         }

@@ -49,7 +49,7 @@ python_service/deepagent_contract.py负责输入校验和四阶段编排 demo_sc
 
 联调时从同一提交取得服务源码、契约和示例 避免混用不同版本。
 
-Java 业务接口见 [OpenAPI](../contracts/java-business.target.openapi.json)，共 **189 个操作**，含责任医生交接、患者说明模板与发布、七变量测试快照、研究项目与授权、批次验证预览/登记、冻结队列、双模型比较、验证病例流转、医生工作台/care gap、患者主索引、通知、审计 payload、数据更正、到期授权与批量随访。V42 以 `validation_case_prediction` 保存同一档案、不同 artifact 的预测，使比较接口读取同一冻结病例集。患者结果由 Java 过滤，研究任务复核和患者说明发布分别记录。成功 Envelope 和 Python AgentResult 格式不同。
+Java 业务接口见 [OpenAPI](../contracts/java-business.target.openapi.json)，共 **190 个操作**，含责任医生交接、患者说明模板与发布、七变量测试快照、研究项目与授权、批次验证预览/登记、冻结队列、双模型比较、验证病例流转、医生工作台/care gap、患者主索引、通知、审计 payload、数据更正、到期授权与批量随访。V42 以 `validation_case_prediction` 保存同一档案、不同 artifact 的预测，使比较接口读取同一冻结病例集。患者结果由 Java 过滤，研究任务复核和患者说明发布分别记录。成功 Envelope 和 Python AgentResult 格式不同。
 
 患者首页读取本人备忘计数，详情按备忘 ID 读取本人原文。到期卡片按新卡、复习中、已延长间隔的顺序，再按到期时间和卡片 ID 返回前 20 条。
 

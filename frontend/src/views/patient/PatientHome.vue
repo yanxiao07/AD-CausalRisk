@@ -61,7 +61,7 @@
           <h2 id="research-title" class="hcard__label">医生说明</h2>
           <span class="research-use">研究资料，仅供参考</span>
         </div>
-        <div v-if="research?.publishedMessage" class="patient-message">
+        <div v-if="research?.publishedMessage" class="patient-message" aria-live="polite">
           <h3>医生给您的说明</h3>
           <p>{{ research.publishedMessage }}</p>
           <p v-if="research.publishedAt" class="hcard__note">发布于 {{ formatDateTime(research.publishedAt) }}</p>
@@ -102,6 +102,10 @@
           <p v-if="memoCount === 0" class="hcard__note">还没有备忘。点下面的按钮记下想记住的事。</p>
           <p v-else class="hcard__note">已有 {{ memoCount }} 条备忘。可以生成卡片像翻单词卡一样复习。</p>
         </template>
+        <div v-else class="hcard__note" role="status">
+          暂时无法读取备忘数量。
+          <el-button text class="hcard__retry" @click="loadMemos">重新读取</el-button>
+        </div>
         <div class="memo-entry-actions">
           <el-button type="primary" size="large" @click="$router.push('/patient/memos')">进入我的备忘</el-button>
         </div>
@@ -208,12 +212,21 @@ const followUpText = computed(() => {
   return noUpcomingVisit
 })
 
+const researchMessages = {
+  NO_TASK: '目前还没有研究评估结论。',
+  IN_PROGRESS: '评估正在进行。医生发布说明后，您可在这里查看。',
+  PENDING: '医生正在复核。医生发布说明后，您可在这里查看。',
+  NEEDS_DATA: '评估还需要补充资料。如需您配合，请留意医院通知。',
+  REJECTED: '本次评估未通过复核。如有疑问，请联系医院。',
+  CONFIRMED: '医生已完成复核，目前没有可查看的说明。',
+  UNAVAILABLE: '本次评估暂未提供结果。如有疑问，请联系医院。',
+}
+
 const researchText = computed(() => {
   if (researchState.value === 'loading') return '正在读取医生说明…'
   if (researchState.value === 'degraded') return '暂时无法读取医生说明，请稍后重试。'
   if (!research.value?.subjectCode) return '绑定健康档案后，可在这里查看医生发布的说明。'
-  if (research.value.state === 'NO_TASK') return '目前还没有研究评估结论。'
-  return '医生正在复核，暂无结论。'
+  return researchMessages[research.value.state] ?? '目前没有可查看的医生说明。'
 })
 
 const phoneNumber = computed(() => {

@@ -41,6 +41,8 @@ function createMockState() {
   const state = {
     session: null,
     requests: [],
+    patientSummary: { subjectCode: SUBJECT.subjectCode, state: 'NO_TASK' },
+    dueCards: [],
     workflowStatus: 'PENDING_ADMIN',
     consent: {
       bound: true,
@@ -129,7 +131,7 @@ async function handleApi(state, req) {
   const pathname = url.pathname
   const method = req.method()
   const body = eventBody(req)
-  state.requests.push({ method, path: pathname, body, headers: req.headers() })
+  state.requests.push({ method, path: pathname, body, headers: req.headers(), query: Object.fromEntries(url.searchParams) })
 
   if (pathname === '/api/auth/login' && method === 'POST') {
     const username = String(body?.username || '')
@@ -156,7 +158,47 @@ async function handleApi(state, req) {
     return envelope(workbench())
   }
   if (pathname === '/api/subjects' && method === 'GET') {
+    if (state.followUpSearch) {
+      const match = url.searchParams.get('keyword') === state.followUpSearch.subjectCode
+      return envelope({ items: match ? [state.followUpSearch] : [SUBJECT], page: 1, pageSize: 20, total: match ? 1 : 101 })
+    }
     return envelope({ items: [SUBJECT], page: 1, pageSize: 20, total: 1 })
+  }
+  if (pathname === '/api/follow-ups' && state.followUpPlan) {
+    const items = state.followUpPlan.status === 'PLANNED' ? [state.followUpPlan] : []
+    return envelope({ items, page: 1, pageSize: 20, total: items.length })
+  }
+  if (pathname === '/api/subjects/201/follow-ups') return envelope([])
+  if (pathname === '/api/follow-ups/7' && method === 'PATCH' && state.followUpPlan) {
+    if (body.appointmentRevision !== state.followUpPlan.appointmentRevision) {
+      throw Object.assign(new Error('预约版本已变化'), { fixtureStatus: 409 })
+    }
+    state.followUpPlan = { ...state.followUpPlan, status: body.status }
+    return envelope(state.followUpPlan)
+  }
+  if (pathname === '/api/research/table-assessment-tasks/reports' && state.taskPages) {
+    const rows = url.searchParams.get('dataScope') === 'CONSTRUCTED_VALIDATION'
+      ? [{ taskId: 33, subjectCode: 'PAGE-SAMPLE', status: 'BLOCKED' }] : state.taskPages
+    const page = Number(url.searchParams.get('page'))
+    const pageSize = Number(url.searchParams.get('pageSize'))
+    if (page === 2 && state.failSecondResearchPage) {
+      state.failSecondResearchPage = false
+      throw Object.assign(new Error('人工分页故障'), { fixtureStatus: 503 })
+    }
+    return envelope({ items: rows.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: rows.length })
+  }
+  if (state.taskPages && ['/api/research/assessment-requests', '/api/research/supplements'].includes(pathname)) {
+    return envelope({ items: [], total: 0, page: 1 })
+  }
+  if (pathname === '/api/patient-account-requests' && state.handoffDoctors) {
+    return envelope([{ id: 44, subjectId: 101, subjectCode: state.applicationCode || SUBJECT.subjectCode, status: 'ISSUED' }])
+  }
+  if (pathname === '/api/patient-account-requests/44/responsible-doctor/candidates') {
+    if (state.handoffUnavailable) throw Object.assign(new Error('候选医生暂时无法读取'), { fixtureStatus: 503 })
+    return envelope(state.handoffDoctors)
+  }
+  if (pathname === '/api/patient-account-requests/44/responsible-doctor' && method === 'POST') {
+    return envelope({ status: 'ISSUED' })
   }
   if (pathname === '/api/subjects/101' && method === 'GET') {
     return envelope({ subject: SUBJECT, visits: [], features: [] })
@@ -258,6 +300,15 @@ async function handleApi(state, req) {
     }
     return envelope(state.workflows['enr-e2e-1'])
   }
+  if (pathname === '/api/patients/me/research-summary') {
+    return envelope(state.patientSummary)
+  }
+  if (pathname === '/api/patients/me/memos') {
+    return envelope([{ id: 5, content: '复诊前记得带上检查材料' }])
+  }
+  if (pathname === '/api/patients/me/flash-cards/due') {
+    return envelope(state.dueCards)
+  }
   if (pathname === '/api/patients/me/consent' && method === 'GET') {
     return envelope(state.consent)
   }
@@ -328,6 +379,14 @@ async function installMock(page, state) {
     }
     void (async () => {
       try {
+        if (requested.pathname === '/api/patients/me/flash-cards/due' && state.dueCardsUnavailable) {
+          await req.respond({
+            status: 503,
+            contentType: 'application/json; charset=utf-8',
+            body: JSON.stringify(envelope(null))
+          })
+          return
+        }
         const data = await handleApi(state, req)
         await req.respond({
           status: 200,
@@ -336,9 +395,9 @@ async function installMock(page, state) {
         })
       } catch (err) {
         await req.respond({
-          status: 500,
+          status: err.fixtureStatus || 500,
           contentType: 'application/json; charset=utf-8',
-          body: JSON.stringify(envelope({ message: String(err?.message || err) }))
+          body: JSON.stringify({ code: err.fixtureStatus || 500, message: String(err?.message || err) })
         })
       }
     })()
@@ -647,6 +706,162 @@ const cases = [
     assert.deepEqual(posts.map(r => [r.body.action, r.body.reportId]), [
       ['START_REVIEW', 'replacement-report'], ['CLOSE', 'replacement-report']
     ])
+  }],
+
+  ['doctor-follow-up-status-conflict-refreshes-and-requires-confirmation', async (page, state) => {
+    await login(page, 'doctor')
+    const patchCalls = () => state.requests.filter(r => r.method === 'PATCH' && r.path === '/api/follow-ups/7')
+    const confirm = async date => {
+      const button = await page.waitForFunction(date => [...document.querySelectorAll('.el-message-box')]
+        .find(dialog => dialog.getClientRects().length && dialog.innerText.includes(date))
+        ?.querySelector('.el-message-box__btns button.el-button--primary'), {}, date)
+      await button.evaluate(el => el.click())
+    }
+    for (const [index, status, label] of [[0, 'CANCELLED', '取消'], [1, 'COMPLETED', '标记完成']]) {
+      state.followUpPlan = {
+        id: 7, subjectId: 101, subjectCode: SUBJECT.subjectCode, status: 'PLANNED', appointmentRevision: 4,
+        scheduledAt: '2030-01-08T02:00:00Z', purpose: '版本冲突人工随访'
+      }
+      await page.goto(`${BASE}/followups?view=ALL`)
+      await clickButtonByText(page, '.followup-page .el-table button', label)
+      state.followUpPlan.appointmentRevision = 5
+      state.followUpPlan.scheduledAt = '2030-01-09T02:00:00Z'
+      await confirm('2030/01/08')
+      await page.waitForFunction(() => document.body.innerText.includes('请核对最新记录后重新确认')
+        && document.querySelector('.followup-page .el-table')?.innerText.includes('2030/01/09'))
+      assert.equal(patchCalls().length, index * 2 + 1)
+      assert.deepEqual(patchCalls().at(-1).body, { status, appointmentRevision: 4 })
+      await clickButtonByText(page, '.followup-page .el-table button', label)
+      await confirm('2030/01/09')
+      await page.waitForFunction(() => document.body.innerText.includes('没有待处理的随访'))
+      assert.deepEqual(patchCalls().at(-1).body, { status, appointmentRevision: 5 })
+      assert.equal(patchCalls().length, index * 2 + 2)
+    }
+  }],
+
+  ['doctor-follow-up-subject-search-uses-server', async (page, state) => {
+    state.followUpSearch = { id: 201, subjectCode: 'CASE-OUTSIDE-FIRST-PAGE', alias: '人工远程档案' }
+    await login(page, 'doctor')
+    await page.goto(`${BASE}/followups`)
+    const input = await page.waitForSelector('.picker__select input', { visible: true })
+    await input.click()
+    await input.type(state.followUpSearch.subjectCode)
+    await clickButtonByText(page, '.el-select-dropdown__item', state.followUpSearch.subjectCode)
+    await page.waitForFunction(() => document.querySelector('.picker__select')?.innerText.includes('CASE-OUTSIDE-FIRST-PAGE'))
+    assert.ok(state.requests.some(r => r.path === '/api/subjects' && r.query.keyword === state.followUpSearch.subjectCode))
+    await page.waitForFunction(() => document.querySelector('.followup-page')?.innerText.includes('按计划时间升序'))
+    assert.ok(state.requests.some(r => r.path === '/api/subjects/201/follow-ups'))
+  }],
+
+  ['research-task-pagination-and-scope-reset', async (page, state) => {
+    state.taskPages = Array.from({ length: 21 }, (_, i) =>
+      ({ taskId: i + 1, subjectCode: 'PAGE-TASK-' + (i + 1), status: 'COMPLETED' }))
+    state.failSecondResearchPage = true
+    await login(page, 'researcher')
+    await page.goto(`${BASE}/tasks`)
+    await page.waitForFunction(() => document.querySelectorAll('.research-tasks .el-table__row').length === 20)
+    await page.click('.research-tasks .el-pagination .btn-next')
+    await page.waitForFunction(() => document.querySelector('.research-tasks')?.innerText.includes('人工分页故障'))
+    await clickButtonByText(page, '.research-tasks button', '重试')
+    await page.waitForFunction(() => document.querySelector('.research-tasks .el-table')?.innerText.includes('PAGE-TASK-21'))
+    await clickButtonByText(page, '.research-tasks .scope-switch button', '查看测试样例')
+    await page.waitForFunction(() => document.querySelector('.research-tasks .el-table')?.innerText.includes('PAGE-SAMPLE'))
+    const reads = state.requests.filter(r => r.path === '/api/research/table-assessment-tasks/reports')
+    assert.equal(reads.at(-2).query.page, '2')
+    assert.equal(reads.at(-3).query.page, '2')
+    assert.equal(reads.at(-1).query.page, '1')
+    assert.equal(reads.at(-1).query.dataScope, 'CONSTRUCTED_VALIDATION')
+  }],
+
+  ['admin-account-request-header-refreshes-active-list', async (page, state) => {
+    state.handoffDoctors = []
+    await login(page, 'admin')
+    const initialOptions = page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return url.pathname === '/api/users' && url.searchParams.get('pageSize') === '100'
+    })
+    await page.goto(`${BASE}/admin/users?tab=patientRequests`)
+    await page.waitForFunction(code => document.querySelector('.users-page .el-table')?.innerText.includes(code), {}, SUBJECT.subjectCode)
+    await initialOptions
+    const before = state.requests.length
+    state.applicationCode = 'UPDATED-APPLICATION'
+    await clickButtonByText(page, '.page-header button', '刷新')
+    await page.waitForFunction(() => document.querySelector('.users-page .el-table')?.innerText.includes('UPDATED-APPLICATION'))
+    const reads = state.requests.slice(before).filter(r => r.method === 'GET' && r.path !== '/api/notifications/unread-count')
+    assert.deepEqual(reads.map(r => r.path), ['/api/patient-account-requests'])
+  }],
+
+  ['admin-handoff-uses-application-candidates-and-recovers-query-error', async (page, state) => {
+    state.handoffDoctors = [{ id: 201, username: 'doctor-outside-page', displayName: '人工接手医生' }]
+    state.handoffUnavailable = true
+    await login(page, 'admin')
+    await page.goto(`${BASE}/admin/users?tab=patientRequests`)
+    await clickButtonByText(page, '.users-page .el-table button', '交接责任医生')
+    await page.waitForFunction(() => document.querySelector('.el-dialog [role="alert"]')?.innerText.includes('候选医生暂时无法读取'))
+    assert.ok(!(await bodyText(page)).includes('暂无可选医生'))
+    state.handoffUnavailable = false
+    await clickButtonByText(page, '.el-dialog [role="alert"] button', '重新读取')
+    await page.waitForFunction(() => {
+      const input = document.querySelector('.el-dialog [aria-label="接手医生"]')
+      return input && !input.disabled
+    })
+    await page.click('.el-dialog .el-select__wrapper')
+    await clickButtonByText(page, '.el-select-dropdown__item', '人工接手医生')
+    await clickButtonByText(page, '.el-dialog button', '确认交接')
+    await page.waitForFunction(() => document.body.innerText.includes('责任医生已更新'))
+    const calls = state.requests.filter(r => r.path.startsWith('/api/patient-account-requests/44/responsible-doctor'))
+    assert.deepEqual(calls.map(r => r.method), ['GET', 'GET', 'POST'])
+    assert.deepEqual(calls.at(-1).body, { doctorId: 201, identityVerified: true })
+  }],
+
+  ['patient-summary-states-and-publication', async (page, state) => {
+    await page.setViewport({ width: 390, height: 844 })
+    await login(page, 'patient')
+    for (const [status, text] of [
+      ['NO_TASK', '目前还没有研究评估结论'],
+      ['IN_PROGRESS', '评估正在进行'],
+      ['PENDING', '医生正在复核'],
+      ['NEEDS_DATA', '评估还需要补充资料'],
+      ['REJECTED', '本次评估未通过复核'],
+      ['CONFIRMED', '医生已完成复核，目前没有可查看的说明'],
+      ['UNAVAILABLE', '本次评估暂未提供结果'],
+      ['FUTURE_STATE', '目前没有可查看的医生说明']
+    ]) {
+      state.patientSummary.state = status
+      await page.goto(`${BASE}/patient`)
+      await page.waitForFunction(text => document.querySelector('.hcard__status')?.textContent.includes(text), {}, text)
+    }
+    const note = '请携带已有检查材料。'
+    Object.assign(state.patientSummary, {
+      state: 'CONFIRMED', publishedMessage: note, publishedAt: '2026-12-11T07:00:00Z'
+    })
+    await page.goto(`${BASE}/patient`)
+    await page.waitForFunction(note => document.querySelector('.patient-message')?.textContent.includes(note), {}, note)
+    state.patientSummary.publishedMessage = null
+    await page.goto(`${BASE}/patient`)
+    await page.waitForFunction(() => document.querySelector('.hcard__status')?.textContent.includes('没有可查看的说明'))
+    assert.equal(await page.$('.patient-message'), null)
+  }],
+
+  ['patient-due-cards-error-retries-independently', async (page, state) => {
+    await page.setViewport({ width: 320, height: 780 })
+    await login(page, 'patient')
+    state.dueCardsUnavailable = true
+    await page.goto(`${BASE}/patient/memos`)
+    await page.waitForSelector('.memo-text', { visible: true })
+    const retry = await page.waitForSelector('.hcard [role="alert"] button', { visible: true })
+    assert.ok((await bodyText(page)).includes('暂时无法检查到期卡片'))
+    const memoReads = state.requests.filter(r => r.path === '/api/patients/me/memos').length
+    state.dueCardsUnavailable = false
+    state.dueCards = Array.from({ length: 20 }, (_, index) => ({ id: index + 1, memoId: 5 }))
+    await retry.focus()
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.querySelector('.review-tip')?.textContent.includes('本次查到 20 张'))
+    assert.equal(state.requests.filter(r => r.path === '/api/patients/me/memos').length, memoReads)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    state.dueCards = []
+    await page.reload()
+    await page.waitForFunction(() => document.body.innerText.includes('目前没有到期的卡片'))
   }],
 
   ['patient-consent-toggle', async (page, state) => {

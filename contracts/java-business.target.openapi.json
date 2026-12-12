@@ -12,6 +12,64 @@
   ],
   "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
   "paths": {
+    "/api/patient-account-requests/{id}/responsible-doctor/candidates": {
+      "get": {
+        "operationId": "listHandoffDoctors",
+        "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
+        "summary": "管理员查看该申请档案下已启用且拥有管理权限的医生",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/Envelope" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": { "type": "integer", "minimum": 1 },
+                              "username": { "type": "string" },
+                              "displayName": { "type": ["string", "null"] },
+                              "department": { "type": ["string", "null"] },
+                              "phone": { "type": ["string", "null"] }
+                            },
+                            "required": ["id", "username", "displayName", "department", "phone"]
+                          }
+                        }
+                      },
+                      "required": ["data"]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Envelope" } } }
+          },
+          "403": {
+            "description": "Administrator required",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Envelope" } } }
+          },
+          "409": {
+            "description": "Account request no longer exists",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Envelope" } } }
+          }
+        }
+      }
+    },
     "/api/patient-account-requests/{id}/responsible-doctor": {
       "post": {
         "operationId": "handoffPatientDoctor",
@@ -4247,6 +4305,7 @@
     "/api/follow-ups/{followUpId}": {
       "patch": {
         "summary": "修改/完成/取消随访",
+        "description": "完成与取消是互斥终态。预约版本冲突或试图在两个终态间转换时返回 409，请刷新后核对。",
         "operationId": "patchApiFollow-upsfollowUpId",
         "x-implementation-state": "IMPLEMENTED_SYNTHETIC_LOCAL_VALIDATION",
         "responses": {
