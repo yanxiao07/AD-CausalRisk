@@ -154,6 +154,9 @@ async function handleApi(state, req) {
   if (pathname === '/api/notifications/unread-count') {
     return envelope({ count: 0 })
   }
+  if (pathname === '/api/audit-logs/page' && state.auditPreview) {
+    return envelope({ items: state.auditPreview, page: 1, pageSize: 8, total: 12 })
+  }
   if (pathname === '/api/doctor/workbench') {
     return envelope(workbench())
   }
@@ -168,7 +171,9 @@ async function handleApi(state, req) {
     const items = state.followUpPlan.status === 'PLANNED' ? [state.followUpPlan] : []
     return envelope({ items, page: 1, pageSize: 20, total: items.length })
   }
-  if (pathname === '/api/subjects/201/follow-ups') return envelope([])
+  if (pathname === '/api/subjects/201/follow-ups') {
+    return envelope(state.followUpRead ? await state.followUpRead() : [])
+  }
   if (pathname === '/api/follow-ups/7' && method === 'PATCH' && state.followUpPlan) {
     if (body.appointmentRevision !== state.followUpPlan.appointmentRevision) {
       throw Object.assign(new Error('预约版本已变化'), { fixtureStatus: 409 })
@@ -753,6 +758,44 @@ const cases = [
     assert.ok(state.requests.some(r => r.path === '/api/subjects/201/follow-ups'))
   }],
 
+  ['doctor-clears-subject-during-follow-up-read', async (page, state) => {
+    state.followUpSearch = { id: 201, subjectCode: 'CLEAR-DURING-READ', alias: '人工档案' }
+    await login(page, 'doctor')
+    for (const shouldFail of [false, true]) {
+      await page.goto(`${BASE}/followups`)
+      let release
+      const pending = new Promise(resolve => { release = resolve })
+      state.followUpRead = async () => {
+        await pending
+        if (shouldFail) throw Object.assign(new Error('旧随访请求失败'), { fixtureStatus: 503 })
+        return [{ id: 99, purpose: '旧随访内容', status: 'PLANNED', scheduledAt: '2030-01-08T09:00:00Z' }]
+      }
+      const isFollowUpRead = request => new URL(request.url()).pathname.endsWith('/201/follow-ups')
+      const input = await page.waitForSelector('.picker__select input', { visible: true })
+      await input.click()
+      await input.type(state.followUpSearch.subjectCode)
+      await clickButtonByText(page, '.el-select-dropdown__item', state.followUpSearch.subjectCode)
+      await page.waitForFunction(() => document.querySelector('.followup-page .el-skeleton'))
+      try {
+        await page.hover('.picker__select')
+        await page.waitForSelector('.picker__select .el-select__clear', { visible: true })
+        await page.click('.picker__select .el-select__clear')
+        await page.waitForFunction(() => document.querySelector('.followup-page')?.innerText.includes('还没有选择受试者'))
+        const completed = page.waitForResponse(response => isFollowUpRead(response.request()))
+        release()
+        const response = await completed
+        assert.equal(response.status(), shouldFail ? 503 : 200)
+        await response.text()
+      } finally {
+        release()
+      }
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      const currentText = await bodyText(page)
+      assert.ok(currentText.includes('还没有选择受试者'))
+      assert.doesNotMatch(currentText, /旧随访内容|旧随访请求失败|随访加载失败/)
+    }
+  }],
+
   ['research-task-pagination-and-scope-reset', async (page, state) => {
     state.taskPages = Array.from({ length: 21 }, (_, i) =>
       ({ taskId: i + 1, subjectCode: 'PAGE-TASK-' + (i + 1), status: 'COMPLETED' }))
@@ -771,6 +814,19 @@ const cases = [
     assert.equal(reads.at(-3).query.page, '2')
     assert.equal(reads.at(-1).query.page, '1')
     assert.equal(reads.at(-1).query.dataScope, 'CONSTRUCTED_VALIDATION')
+  }],
+
+  ['admin-home-loads-only-the-latest-audit-page', async (page, state) => {
+    state.auditPreview = Array.from({ length: 8 }, (_, index) => ({
+      id: 12 - index, eventType: 'AUDIT_FIXTURE', summary: '审计记录 ' + (12 - index),
+      timestamp: '2026-12-12T08:00:00Z'
+    }))
+    await login(page, 'admin')
+    await page.waitForFunction(() => document.querySelectorAll('.audit__table .audit__row').length === 8)
+    const reads = state.requests.filter(request => request.path.startsWith('/api/audit-logs'))
+    assert.ok(reads.length > 0)
+    assert.ok(reads.every(request => request.path === '/api/audit-logs/page'
+      && request.query.page === '1' && request.query.pageSize === '8'))
   }],
 
   ['admin-account-request-header-refreshes-active-list', async (page, state) => {

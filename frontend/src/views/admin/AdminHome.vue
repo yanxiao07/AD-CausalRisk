@@ -108,7 +108,7 @@ import EChart from '@/components/charts/EChart.vue'
 import AuditStream from '@/components/admin/AuditStream.vue'
 import { getDashboardSummary } from '@/api/dashboard.js'
 import { getResearchMetrics } from '@/api/research.js'
-import { listAuditLogs } from '@/api/audit.js'
+import { listAuditLogsPaged } from '@/api/audit.js'
 import { listPatientAccountRequests } from '@/api/patientAccountRequests.js'
 import { useRouter } from 'vue-router'
 
@@ -118,7 +118,7 @@ const pendingAccounts = ref(null)
 const requestsFailed = ref(false)
 /** 15 秒：复核/质控刚提交完，回到大屏就能看到计数变化，不用等一分钟。 */
 const REFRESH_MS = 15000
-/** 审计日志没有分页接口、每次全量返回，因此每 4 个 tick（≈60 秒）才拉一次。 */
+/** 审计预览每 4 个 tick（≈60 秒）刷新一次。 */
 const AUDIT_REFRESH_EVERY = 4
 
 const summary = ref(null)
@@ -291,8 +291,8 @@ async function loadAudit() {
   auditError.value = ''
   auditLoading.value = true
   try {
-    const data = await listAuditLogs()
-    auditEvents.value = Array.isArray(data) ? data : []
+    const data = await listAuditLogsPaged({ page: 1, pageSize: AUDIT_LIMIT })
+    auditEvents.value = Array.isArray(data?.items) ? data.items : []
     return true
   } catch (problem) {
     auditEvents.value = []
@@ -305,9 +305,6 @@ async function loadAudit() {
 
 /**
  * 指标刷新：默认 15 秒，但审计日志**每 4 次才拉一次**（≈60 秒）。
- *
- * 审计接口没有分页参数，每次都是全量返回，而页面只展示 8 条；如果跟着 15 秒一起刷，
- * 等于把全量审计的请求频率提高 4 倍。这里按"指标快、审计慢"分开节奏。
  *
  * 慢请求保护：定时器每 15 秒触发一次，但上一轮可能还没结束。此时**不能直接丢掉这个 tick**，
  * 否则连续两次慢请求就会把审计的 60 秒窗口整段跳过。这里把它记成 pending，等当前这轮

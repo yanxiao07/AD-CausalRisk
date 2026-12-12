@@ -53,7 +53,7 @@ Java 业务接口见 [OpenAPI](../contracts/java-business.target.openapi.json)�
 
 患者首页读取本人备忘计数，详情按备忘 ID 读取本人原文。到期卡片按新卡、复习中、已延长间隔的顺序，再按到期时间和卡片 ID 返回前 20 条。
 
-FR-25 人工监测通过 `GET /api/research/monitoring` 返回预登记批次与本人历史，`POST /api/research/monitoring/runs` 接收参考和待评批次 ID，`GET /api/research/monitoring/runs/{id}` 回读本人回执。同一研究员和批次对复用该人工样例版本下的已有回执。V55 记录选择、状态与聚合输出。功能仅在显式启用的隔离演练库开放。
+FR-25 人工监测通过 `GET /api/research/monitoring` 返回预登记批次与本人历史，`POST /api/research/monitoring/runs` 接收参考和待评批次 ID，`GET /api/research/monitoring/runs/{id}` 回读本人回执。同一研究员和批次对复用该人工样例版本下的已有回执。单个演练实例中重叠的首次提交共享一次计算及其成功回执或错误，计算失败后可以重新提交。V55 记录选择、状态与聚合输出。功能仅在显式启用的隔离演练库开放。
 
 证据目录的 `experimentConfigs` 列出表格和图配置的发布状态以及可用包的 SHA-256。授权研究员或管理员可从 `GET /api/research/evidence/experiment-configs/{kind}` 下载（`table` 或 `graph`）。响应带固定附件名、`X-Content-SHA256` 和 `Cache-Control: no-store`。未登录、角色受限及包完整性失败分别返回 401、403 和 503。Java 记录成功下载审计，配置包不改变研究执行许可。
 
