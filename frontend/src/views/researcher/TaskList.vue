@@ -162,6 +162,17 @@
           </template>
         </el-table-column>
       </el-table>
+      <div v-if="researchTotal > researchPageSize" class="pager">
+        <el-pagination
+          :current-page="researchPage"
+          :page-size="researchPageSize"
+          :total="researchTotal"
+          :disabled="researchLoading"
+          layout="total, prev, pager, next"
+          background
+          @current-change="loadResearchTasks"
+        />
+      </div>
     </DataCard>
 
     <ControlledAssessmentQueue v-if="!showLegacy && canSeeResearchReports && scope === CONTROLLED_RESEARCH" />
@@ -376,6 +387,9 @@ const canCancel = computed(() => detail.value?.status === 'PENDING')
 const canResearch = computed(() => userStore.hasRole(['ADMIN', 'RESEARCHER']))
 const canSeeResearchReports = computed(() => userStore.hasRole(['RESEARCHER']))
 const researchTasks = ref([])
+const researchPage = ref(1)
+const researchPageSize = 20
+const researchTotal = ref(0)
 const researchLoading = ref(false)
 const researchError = ref('')
 let researchRequest = 0
@@ -415,7 +429,7 @@ async function openSubmit(subjectId = 0) {
 function onResearchSubmitted(task) {
   ElMessage.info(`已收到评估任务 #${task.taskId} 的回执`)
   if (task.dataScope && task.dataScope !== scope.value) setScope(task.dataScope)
-  else loadResearchTasks()
+  else loadResearchTasks(1)
 }
 
 /** 列表请求序号：翻页竞态时只认最新一次响应 */
@@ -606,14 +620,23 @@ function setScope(value) {
   router.replace({ query: { dataScope: value === CONTROLLED_RESEARCH ? undefined : value } })
 }
 
-async function loadResearchTasks() {
+async function loadResearchTasks(target = researchPage.value) {
   if (showLegacy.value || !canSeeResearchReports.value) return
   const sequence = ++researchRequest
+  researchPage.value = target
   researchLoading.value = true
   researchError.value = ''
   try {
-    const data = await listResearchReports({ pageSize: 20, dataScope: scope.value })
-    if (sequence === researchRequest) researchTasks.value = data?.items || []
+    const data = await listResearchReports({ page: target, pageSize: researchPageSize, dataScope: scope.value })
+    if (sequence !== researchRequest) return
+    researchTasks.value = Array.isArray(data?.items) ? data.items : []
+    researchTotal.value = Number(data?.total ?? researchTasks.value.length)
+    researchPage.value = Number(data?.page ?? target)
+    const lastPage = Math.max(1, Math.ceil(researchTotal.value / researchPageSize))
+    if (researchPage.value > lastPage) {
+      researchPage.value = lastPage
+      if (researchTotal.value > 0) await loadResearchTasks(lastPage)
+    }
   } catch (problem) {
     if (sequence === researchRequest) {
       researchTasks.value = []
@@ -627,7 +650,9 @@ async function loadResearchTasks() {
 watch(scope, () => {
   assessmentSubjectsRequest += 1
   submitOpen.value = false
-  loadResearchTasks()
+  researchTotal.value = 0
+  researchPage.value = 1
+  loadResearchTasks(1)
 })
 
 onMounted(() => {

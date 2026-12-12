@@ -6,6 +6,9 @@ export const getPatientOnboardingStatus = subjectId => request.get('/patient-acc
 })
 export const listPatientAccountRequests = () => request.get('/patient-account-requests')
 export const issuePatientAccount = (id, credentials) => request.post(`/patient-account-requests/${id}/issue`, credentials)
+export const listHandoffDoctors = id => request.get(`/patient-account-requests/${id}/responsible-doctor/candidates`, {
+  silent: true
+})
 export const handoffPatientDoctor = (id, doctorId) => request.post(`/patient-account-requests/${id}/responsible-doctor`, {
   doctorId, identityVerified: true
 })

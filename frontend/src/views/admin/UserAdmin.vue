@@ -7,7 +7,7 @@
       :terms="['archiveBinding', 'doctorAssignment', 'archivePermission']"
     >
       <template #extra>
-        <el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+        <el-button :icon="Refresh" :loading="tab === 'patientRequests' ? patientRequestsLoading : loading" @click="reload">刷新</el-button>
         <router-link to="/admin/patients" class="admin-link-button">
           <el-button>多档案身份核对</el-button>
         </router-link>
@@ -17,7 +17,7 @@
 
     <el-tabs v-model="tab" class="users-tabs">
       <el-tab-pane label="患者账号申请" name="patientRequests">
-        <el-button :icon="Refresh" @click="loadPatientRequests">刷新申请</el-button>
+        <el-button :icon="Refresh" :loading="patientRequestsLoading" @click="reload">刷新申请</el-button>
         <el-table :data="patientRequests" empty-text="暂无账号申请">
           <el-table-column prop="subjectCode" label="档案编号" />
           <el-table-column prop="alias" label="档案别名" />
@@ -218,15 +218,22 @@
         </DataCard>
       </el-tab-pane>
     </el-tabs>
-    <el-dialog v-model="handoffOpen" title="交接责任医生" width="min(480px, 94vw)">
+    <el-dialog v-model="handoffOpen" title="交接责任医生" width="min(480px, 94vw)"
+      :close-on-click-modal="!handoffBusy" :close-on-press-escape="!handoffBusy" :show-close="!handoffBusy">
       <p>请核对档案 {{ handoffRow?.subjectCode }}，并选择具备该档案管理权限的接手医生。</p>
-      <el-select v-model="handoffDoctorId" filterable aria-label="接手医生" placeholder="选择接手医生" style="width: 100%">
+      <el-select v-model="handoffDoctorId" filterable aria-label="接手医生" placeholder="选择接手医生"
+        :loading="handoffLoading" :disabled="handoffLoading || !!handoffError || handoffBusy" style="width: 100%">
         <el-option v-for="doctor in handoffOptions" :key="doctor.id" :label="doctorLabel(doctor)" :value="doctor.id" />
       </el-select>
-      <p v-if="handoffOptions.length === 0">暂无可选医生。可先在「档案授权」为接手医生添加管理权限。</p>
+      <div v-if="handoffError" role="alert">
+        {{ handoffError }}
+        <el-button link type="primary" @click="loadHandoffOptions(handoffRow.id)">重新读取</el-button>
+      </div>
+      <p v-else-if="!handoffLoading && handoffOptions.length === 0">暂无可选医生。可先在「档案授权」为接手医生添加管理权限。</p>
       <template #footer>
-        <el-button @click="handoffOpen = false">取消</el-button>
-        <el-button type="primary" :loading="handoffBusy" :disabled="!handoffDoctorId" @click="saveHandoff">确认交接</el-button>
+        <el-button :disabled="handoffBusy" @click="handoffOpen = false">取消</el-button>
+        <el-button type="primary" :loading="handoffBusy"
+          :disabled="!handoffDoctorId || handoffLoading" @click="saveHandoff">确认交接</el-button>
       </template>
     </el-dialog>
 
@@ -432,7 +439,7 @@ import {
   updateUser
 } from '@/api/users.js'
 import { useTableKeyboard } from '@/composables/useTableKeyboard.js'
-import { listPatientAccountRequests, issuePatientAccount, handoffPatientDoctor, onboardingQualityLabel } from '@/api/patientAccountRequests.js'
+import { listPatientAccountRequests, issuePatientAccount, listHandoffDoctors, handoffPatientDoctor, onboardingQualityLabel } from '@/api/patientAccountRequests.js'
 
 const ROLE_LABELS = {
   ADMIN: '管理员',
@@ -444,38 +451,68 @@ const ROLE_LABELS = {
 const route = useRoute()
 const tab = ref('users')
 const patientRequests = ref([])
+const patientRequestsLoading = ref(false)
+let patientRequestsSequence = 0
 const handoffOpen = ref(false)
 const handoffRow = ref(null)
 const handoffDoctorId = ref(null)
 const handoffOptions = ref([])
 const handoffBusy = ref(false)
-async function prepareHandoff(row) {
-  const [permissions] = await Promise.all([listSubjectPermissions(row.subjectId), loadDoctorOptions()])
-  const permitted = new Set(permissions.filter(grant => grant.permissionType === 'MANAGE').map(grant => grant.userId))
-  handoffOptions.value = doctorOptions.value.filter(doctor => permitted.has(doctor.id))
-  handoffDoctorId.value = null
+const handoffLoading = ref(false)
+const handoffError = ref('')
+let handoffQuerySequence = 0
+
+function prepareHandoff(row) {
+  if (handoffBusy.value) return
   handoffRow.value = row
   handoffOpen.value = true
+  loadHandoffOptions(row.id)
+}
+
+async function loadHandoffOptions(id) {
+  const sequence = ++handoffQuerySequence
+  handoffLoading.value = true
+  handoffError.value = ''
+  handoffOptions.value = []
+  handoffDoctorId.value = null
+  try {
+    const doctors = await listHandoffDoctors(id)
+    if (sequence === handoffQuerySequence) handoffOptions.value = doctors
+  } catch (problem) {
+    if (sequence === handoffQuerySequence) handoffError.value = problem?.message || '读取接手医生失败，请重试。'
+  } finally {
+    if (sequence === handoffQuerySequence) handoffLoading.value = false
+  }
 }
 async function saveHandoff() {
+  if (!handoffDoctorId.value || handoffBusy.value || handoffLoading.value) return
   handoffBusy.value = true
   try {
     await handoffPatientDoctor(handoffRow.value.id, handoffDoctorId.value)
     handoffOpen.value = false
     await loadPatientRequests()
     ElMessage.success('责任医生已更新')
+  } catch (problem) {
+    if (problem?.httpStatus === 409 && handoffOpen.value) await loadHandoffOptions(handoffRow.value.id)
   } finally {
     handoffBusy.value = false
   }
 }
 async function loadPatientRequests() {
-  patientRequests.value = await listPatientAccountRequests()
+  const sequence = ++patientRequestsSequence
+  patientRequestsLoading.value = true
+  try {
+    const requests = await listPatientAccountRequests()
+    if (sequence === patientRequestsSequence) patientRequests.value = requests
+  } finally {
+    if (sequence === patientRequestsSequence) patientRequestsLoading.value = false
+  }
 }
 watch(() => route.query.tab, value => {
   if (value === 'patientRequests') tab.value = 'patientRequests'
 }, { immediate: true })
 watch(tab, value => {
-  if (value === 'patientRequests') loadPatientRequests().catch(() => {})
+  if (value === 'patientRequests') reload()
 }, { immediate: true })
 async function prepareIssue(row) {
   try {
@@ -492,7 +529,6 @@ async function prepareIssue(row) {
     })
     await issuePatientAccount(row.id, { username, password, identityVerified: true })
     await loadPatientRequests()
-    await reload()
     ElMessage.success('账号已发放并绑定。')
   } catch {
     // Cancelled dialogs require no action. The client displays API errors.
@@ -520,7 +556,6 @@ const createOpen = ref(false)
 const createStep = ref(0)
 const creating = ref(false)
 const createForm = ref(emptyCreateForm())
-const doctorOptions = ref([])
 
 const createRoles = computed(() => {
   const primary = createForm.value.primaryRole
@@ -623,6 +658,7 @@ async function loadUsers(target = page.value) {
 
 function reload() {
   if (tab.value === 'users') loadUsers(1)
+  else if (tab.value === 'patientRequests') loadPatientRequests().catch(() => {})
   else if (grantSubjectId.value) loadGrants()
   else loadSubjects()
 }
@@ -662,17 +698,6 @@ function doctorLabel(doctor) {
   return `${doctor.displayName || doctor.username}${department}${phone}`
 }
 
-async function loadDoctorOptions() {
-  try {
-    const data = await listUsers({ page: 1, pageSize: 100, status: 'ACTIVE' })
-    const items = Array.isArray(data?.items) ? data.items : []
-    doctorOptions.value = items.filter(
-      (user) => Array.isArray(user.roles) && user.roles.includes('DOCTOR')
-    )
-  } catch {
-    doctorOptions.value = []
-  }
-}
 
 function onPrimaryRoleChange() {
   if (createForm.value.primaryRole !== 'DOCTOR') {
@@ -854,7 +879,6 @@ onMounted(async () => {
   await loadUsers(1)
   await loadSubjects()
   await loadGrantUserOptions()
-  await loadDoctorOptions()
 })
 </script>
 

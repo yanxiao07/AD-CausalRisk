@@ -209,18 +209,30 @@ try {
     assert.deepEqual(replay.data, [firstAnswer])
 
     const due = Date.parse(firstAnswer.nextReviewAt)
+    // Keep the browser timer short while independently checking Java's exact due boundary.
+    const browserClocks = await Promise.all(pages.map(page => page.evaluateOnNewDocument(now => {
+      Date.now = () => now
+    }, due - 3000)))
     await setClock(due - 1)
-    assert.equal((await openMemo(first, id))[0].due, false)
-    await first.waitForFunction(() => document.body.textContent.includes('今天没有需要复习的卡片'))
+    const beforeDue = await Promise.all(pages.map(page => openMemo(page, id)))
+    assert.deepEqual(beforeDue.map(cards => cards[0].due), [false, false])
+    await Promise.all(pages.map(page => page.waitForSelector('.review-done', { visible: true })))
+    const documents = await Promise.all(pages.map(page => page.evaluate(() => performance.timeOrigin)))
     assert.ok(!(await request(first, dueApi)).data.some(card => card.id === initial.id))
     const early = await request(first, review, { action: 'GOT_IT', reviewVersion: 1 })
     assert.equal(early.status, 409)
     assert.equal(early.errorCode, 'CARD_NOT_DUE')
     assert.equal((await request(first, memo + '/cards')).data[0].reviewVersion, 1)
+    assert.deepEqual(await Promise.all(pages.map(page => page.$('.flashcard'))), [null, null])
 
     await setClock(due)
-    assert.equal((await openMemo(first, id))[0].due, true)
-    assert.equal((await openMemo(second, id))[0].due, true)
+    await Promise.all(pages.map(page => page.evaluate(now => { Date.now = () => now }, due)))
+    await Promise.all(pages.map(page => page.waitForSelector('.flashcard', { visible: true, timeout: 12000 })))
+    assert.deepEqual(await Promise.all(pages.map(page => page.evaluate(() => performance.timeOrigin))), documents)
+    await Promise.all(pages.map(page => page.waitForFunction(() =>
+      document.querySelector('.review-count')?.textContent.includes('当前进度 1'))))
+    await Promise.all(pages.map((page, index) =>
+      page.removeScriptToEvaluateOnNewDocument(browserClocks[index].identifier)))
     assert.ok((await request(first, dueApi)).data.some(card => card.id === initial.id))
     const retry = await submitTogether(pages, review, '再看一次', 1)
     assert.equal(retry.reviewVersion, 2)
@@ -236,7 +248,8 @@ try {
     console.log(JSON.stringify({
       readEvidence, intactPreviewSamples: safeSamples.length, distinctSchedulePrompts: questions, samePreviewRetainedCardAndProgress: true,
       concurrentGotIt: [200, 409], concurrentAgain: [200, 409],
-      oneMillisecondBeforeDue: 'hidden and rejected', exactlyDue: 'shown and accepted',
+      oneMillisecondBeforeDue: 'hidden and rejected',
+      exactlyDue: 'shown in both open pages without navigation, progress retained',
       freshAttemptAfterAgain: 'advanced once'
     }, null, 2))
   }

@@ -20,6 +20,13 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/patient-account-requests")
 public class PatientAccountRequestController {
+    private static final String ELIGIBLE_DOCTORS = """
+             FROM subject_permission p JOIN sys_user u ON u.id=p.user_id
+             JOIN user_role ur ON ur.user_id=u.id JOIN sys_role r ON r.id=ur.role_id
+            WHERE p.subject_id=? AND u.status='ACTIVE' AND r.role_code='DOCTOR'
+              AND p.permission_type='MANAGE'
+            """;
+
     private final JdbcTemplate jdbc;
     private final CurrentArchiveQuality archiveQuality;
     private final UserManagementService users;
@@ -36,6 +43,7 @@ public class PatientAccountRequestController {
     record AccountApplication(long subjectId) {}
     record Issuance(String username, String password, boolean identityVerified) {}
     record DoctorHandoff(long doctorId, boolean identityVerified) {}
+    record HandoffDoctor(long id, String username, String displayName, String department, String phone) {}
     record AccountRequest(long id, long subjectId, String subjectCode, String alias,
                           String doctor, String status, String qualityStatus, boolean canIssue) {}
     record OnboardingStatus(String accountStatus, String qualityStatus, Long qualityCheckId,
@@ -113,10 +121,7 @@ public class PatientAccountRequestController {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "请输入账号及初始密码");
         }
         if (!body.identityVerified()) throw new BusinessException(ErrorCode.VALIDATION_ERROR, "请先核对患者、档案和责任医生");
-        long subjectId = jdbc.query("""
-                SELECT subject_id FROM patient_account_request WHERE id=?
-                """, (row, index) -> row.getLong(1), id).stream().findFirst()
-                .orElseThrow(() -> new BusinessException(ErrorCode.TASK_STATE_CONFLICT, "账号申请不存在"));
+        long subjectId = applicationSubject(id);
         requireUnboundSubject(subjectId);
         Request application = jdbc.query("""
                 SELECT * FROM patient_account_request
@@ -144,14 +149,24 @@ public class PatientAccountRequestController {
         return Envelope.success(Map.of("status", "ISSUED", "userId", userId));
     }
 
+    @GetMapping("/{id}/responsible-doctor/candidates")
+    public Envelope<List<HandoffDoctor>> handoffCandidates(@PathVariable long id, Authentication authentication) {
+        BusinessQueries.admin((AppUserPrincipal) authentication.getPrincipal());
+        long subjectId = applicationSubject(id);
+        return Envelope.success(jdbc.query("""
+                SELECT DISTINCT u.id,u.username,u.display_name,u.department,u.contact_phone
+                """ + ELIGIBLE_DOCTORS + " ORDER BY u.username,u.id",
+                (row, index) -> new HandoffDoctor(row.getLong("id"), row.getString("username"),
+                        row.getString("display_name"), row.getString("department"), row.getString("contact_phone")), subjectId));
+    }
+
     @PostMapping("/{id}/responsible-doctor")
     @Transactional
     public Envelope<?> handoff(@PathVariable long id, @RequestBody DoctorHandoff body, Authentication authentication) {
         var admin = (AppUserPrincipal) authentication.getPrincipal();
         BusinessQueries.admin(admin);
         if (!body.identityVerified()) throw conflict("请先核对档案和接手医生");
-        Long subjectId = jdbc.query("SELECT subject_id FROM patient_account_request WHERE id=?",
-                (row, index) -> row.getLong(1), id).stream().findFirst().orElseThrow(() -> conflict("账号申请不存在"));
+        long subjectId = applicationSubject(id);
         jdbc.queryForObject("SELECT id FROM subject WHERE id=? FOR UPDATE", Long.class, subjectId);
         Request application = findRequest(subjectId);
         if (application == null || !doctorAllotted(body.doctorId(), subjectId)) {
@@ -180,6 +195,12 @@ public class PatientAccountRequestController {
                 .stream().findFirst().orElse(null);
     }
 
+    private long applicationSubject(long id) {
+        return jdbc.query("SELECT subject_id FROM patient_account_request WHERE id=?",
+                (row, index) -> row.getLong(1), id).stream().findFirst()
+                .orElseThrow(() -> conflict("账号申请不存在"));
+    }
+
     private Request mapRequest(java.sql.ResultSet row, int index) throws java.sql.SQLException {
         Long doctorId = row.getObject("responsible_doctor_id", Long.class);
         return new Request(row.getLong("id"), row.getLong("subject_id"), doctorId == null ? row.getLong("requested_by") : doctorId,
@@ -200,12 +221,8 @@ public class PatientAccountRequestController {
     }
 
     private boolean doctorAllotted(long userId, long subjectId) {
-        var matches = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM subject_permission p JOIN sys_user u ON u.id=p.user_id
-                JOIN user_role ur ON ur.user_id=u.id JOIN sys_role r ON r.id=ur.role_id
-                WHERE p.subject_id=? AND u.id=? AND u.status='ACTIVE' AND r.role_code='DOCTOR'
-                  AND p.permission_type='MANAGE'
-                """, Long.class, subjectId, userId);
+        var matches = jdbc.queryForObject("SELECT COUNT(*) " + ELIGIBLE_DOCTORS + " AND u.id=?",
+                Long.class, subjectId, userId);
         return matches != null && matches > 0;
     }
 

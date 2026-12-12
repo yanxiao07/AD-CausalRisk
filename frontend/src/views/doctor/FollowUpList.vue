@@ -123,7 +123,10 @@
           <el-select
             v-model="subjectId"
             filterable
+            remote
             clearable
+            :remote-method="loadSubjects"
+            :no-data-text="subjectsError ? '搜索失败，请重试' : '没有匹配的受试者'"
             placeholder="按编号或别名搜索"
             class="picker__select"
             :loading="subjectsLoading"
@@ -304,6 +307,8 @@ const view = ref('BY_SUBJECT')
 const subjects = ref([])
 const subjectsLoading = ref(false)
 const subjectsError = ref('')
+let subjectSearchSequence = 0
+let subjectKeyword = ''
 const subjectId = ref(null)
 
 const items = ref([])
@@ -514,17 +519,23 @@ function exportCsv() {
   )
 }
 
-async function loadSubjects() {
+async function loadSubjects(keyword = subjectKeyword) {
+  const sequence = ++subjectSearchSequence
+  subjectKeyword = keyword.trim()
   subjectsLoading.value = true
   subjectsError.value = ''
   try {
-    const data = await listSubjects({ page: 1, pageSize: 100 })
-    subjects.value = Array.isArray(data?.items) ? data.items : []
+    const data = await listSubjects({ page: 1, pageSize: 20, keyword: subjectKeyword })
+    if (sequence !== subjectSearchSequence) return
+    const selected = subjects.value.find(item => item.id === subjectId.value)
+    const matches = Array.isArray(data?.items) ? data.items : []
+    subjects.value = selected && !matches.some(item => item.id === selected.id) ? [selected, ...matches] : matches
   } catch (problem) {
-    subjects.value = []
+    if (sequence !== subjectSearchSequence) return
+    subjects.value = subjects.value.filter(item => item.id === subjectId.value)
     subjectsError.value = problem?.message || '档案列表加载失败'
   } finally {
-    subjectsLoading.value = false
+    if (sequence === subjectSearchSequence) subjectsLoading.value = false
   }
 }
 
@@ -590,22 +601,30 @@ async function loadAll(target = 1) {
 }
 
 async function changeStatus(row, status) {
+  if (updating.value !== null) return
+  const { id, appointmentRevision, scheduledAt } = row
+  if (!Number.isSafeInteger(appointmentRevision) || appointmentRevision < 0) {
+    await refreshBookings()
+    ElMessage.warning('已重新读取随访安排，请核对最新记录后操作。')
+    return
+  }
+  updating.value = id
   const label = status === 'COMPLETED' ? '标记为已完成' : '取消这条随访'
   try {
-    await ElMessageBox.confirm(`确定要${label}吗？`, '随访状态', {
+    await ElMessageBox.confirm(`${formatTime(scheduledAt)} 的安排，确定要${label}吗？`, '随访状态', {
       confirmButtonText: '确定',
       cancelButtonText: '返回',
       type: status === 'COMPLETED' ? 'success' : 'warning'
     })
   } catch {
+    updating.value = null
     return
   }
 
-  updating.value = row.id
   try {
-    const updated = await updateFollowUp(row.id, { status })
+    const updated = await updateFollowUp(id, { status, appointmentRevision }, { silent: true })
     const merge = (list) => {
-      const index = list.findIndex((item) => item.id === row.id)
+      const index = list.findIndex((item) => item.id === id)
       if (index >= 0) list[index] = { ...list[index], ...updated }
     }
     merge(items.value)
@@ -613,8 +632,13 @@ async function changeStatus(row, status) {
     ElMessage.success(status === 'COMPLETED' ? '已标记完成' : '已取消')
     // 全部待办按 PLANNED 过滤，标记完成/取消后应从当前页移除并保持分页正确
     if (view.value === 'ALL') await loadAll(todoPage.value)
-  } catch {
-    // request.js 已提示（例如已取消的随访不可再变更）
+  } catch (problem) {
+    if (problem?.httpStatus === 409) {
+      await refreshBookings()
+      ElMessage.warning('随访安排已变化，请核对最新记录后重新确认。')
+    } else {
+      ElMessage.error(problem?.message || '更新随访状态失败，请稍后重试。')
+    }
   } finally {
     updating.value = null
   }

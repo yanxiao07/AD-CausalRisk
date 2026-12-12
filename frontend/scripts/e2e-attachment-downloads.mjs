@@ -31,6 +31,11 @@ const endpoints = {
 }
 const modes = new Map()
 const verified = []
+const originalAppointment = {
+  id: 5, status: 'PLANNED', canRespond: true, appointmentRevision: 1,
+  scheduledAt: '2026-12-13T02:00:00Z', purpose: '人工复诊'
+}
+let appointment = originalAppointment
 
 function mock(path, account) {
   if (path === '/api/auth/login' || path === '/api/me') return account
@@ -45,7 +50,7 @@ function mock(path, account) {
     experimentConfigs: [{ kind: 'table', available: true, filename: 'table-package.json', sha256 }]
   }
   if (path === '/api/patients/me/follow-up') return {
-    bound: true, next: { id: 5, appointmentRevision: 1, scheduledAt: '2026-12-13T02:00:00Z', purpose: '人工复诊' }
+    bound: true, next: appointment.canRespond ? appointment : null, appointments: [appointment]
   }
   return {}
 }
@@ -178,9 +183,33 @@ try {
   const patientContext = await browser.createBrowserContext({ downloadBehavior: { policy: 'allow', downloadPath: output } })
   const patient = await openAccount(patientContext, 'patient')
   await patient.goto(base + '/patient/follow-up')
-  await saveAndCheck(patient, () => clickText(patient, 'button', '加入手机日历'),
+  const addCalendar = () => clickText(patient, 'button', '加入手机日历')
+  await saveAndCheck(patient, addCalendar,
     '复诊提醒-2026-12-13.ics', /BEGIN:VCALENDAR[\s\S]*DTSTART:20261213T020000Z/)
-  console.log(JSON.stringify({ verified, surfacedErrors: 9, rejectedDownloadsCreatedNoBlobUrl: true }, null, 2))
+
+  const changed = {
+    ...originalAppointment, appointmentRevision: 2, scheduledAt: '2026-12-14T02:00:00Z', rescheduled: true
+  }
+  appointment = changed
+  await addCalendar()
+  await patient.waitForFunction(() => document.querySelector('.booking-feedback')?.textContent.includes('已更新'))
+  assert.equal(await patient.evaluate(() => window.downloadUrls.created.length), 1)
+  await saveAndCheck(patient, addCalendar,
+    '复诊提醒-2026-12-14.ics', /DTSTART:20261214T020000Z/)
+
+  appointment = { ...changed, status: 'CANCELLED', canRespond: false }
+  await addCalendar()
+  await patient.waitForSelector('.other-appointments summary', { visible: true })
+  await patient.waitForFunction(() => !document.querySelector('.travel-actions'))
+  assert.equal(await patient.evaluate(() => window.downloadUrls.created.length), 2)
+  await patient.click('.other-appointments summary')
+  await patient.click('.appointment-list button')
+  await patient.waitForFunction(() => document.querySelector('.state-chip')?.textContent.includes('已取消'))
+  assert.equal(await patient.$('.travel-actions'), null)
+  console.log(JSON.stringify({
+    verified, surfacedErrors: 9, rejectedDownloadsCreatedNoBlobUrl: true,
+    outdatedCalendarRefused: true, cancelledAppointmentCalendarHidden: true
+  }, null, 2))
 } finally {
   await browser.close()
 }

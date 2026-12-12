@@ -61,8 +61,8 @@ export function createFollowUp({ subjectId, scheduledAt, purpose, visitLocation,
  * 只传要改的字段：{ status } 用于标记完成/取消，{ scheduledAt, purpose } 用于改期。
  * 后端语义：CANCELLED 之后不可再变更；COMPLETED 不能退回 PLANNED。
  */
-export function updateFollowUp(followUpId, patch) {
-  return request.patch(`/follow-ups/${followUpId}`, patch)
+export function updateFollowUp(followUpId, patch, options) {
+  return request.patch(`/follow-ups/${followUpId}`, patch, options)
 }
 
 export function declineReschedule(followUpId, appointmentRevision) {
