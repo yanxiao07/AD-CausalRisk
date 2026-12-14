@@ -178,6 +178,13 @@ try {
   check('两个 ECharts 图表渲染', true, 'canvas=2')
   const auditRows = await page.evaluate(() => document.querySelectorAll('.audit .el-table__row').length)
   check('审计流渲染（上限 8 条）', auditRows === 5, `rows=${auditRows}`)
+  // Wait for the initial dashboard transitions before asking Edge for a full-page frame.
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    const finite = document.getAnimations().filter(a => Number.isFinite(a.effect?.getComputedTiming().endTime))
+    await Promise.allSettled(finite.map(a => a.finished))
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
   await page.screenshot({ path: join(shotDir, 'p4-admin.png'), fullPage: true })
 
   // 侧边栏导航：审计日志

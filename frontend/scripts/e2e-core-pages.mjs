@@ -133,6 +133,13 @@ async function handleApi(state, req) {
   const body = eventBody(req)
   state.requests.push({ method, path: pathname, body, headers: req.headers(), query: Object.fromEntries(url.searchParams) })
 
+  if (pathname.includes('/timepoint-graph/examples/')) {
+    if (state.unavailable) throw Object.assign(new Error('test unavailable'), { fixtureStatus: 503 })
+    const examples = JSON.parse(fs.readFileSync('src/data/constructedTimepointReplay.json', 'utf8'))
+    const receipt = examples[pathname.split('/').at(-1)]
+    if (state.mismatch) receipt.nodes[0].sourceRef = 'changed'
+    return envelope(receipt)
+  }
   if (pathname === '/api/auth/login' && method === 'POST') {
     const username = String(body?.username || '')
     const user = ACCOUNTS[username]
@@ -158,7 +165,12 @@ async function handleApi(state, req) {
     return envelope({ items: state.auditPreview, page: 1, pageSize: 8, total: 12 })
   }
   if (pathname === '/api/doctor/workbench') {
-    return envelope(workbench())
+    const queues = workbench()
+    if (state.sameName) {
+      queues.followUpOverdue.items.push({ ...queues.followUpOverdue.items[0], subjectId: 102, subjectCode: 'CARE-E2E-102' })
+      queues.failedAssessments.items.push({ alias: '无档案标识', title: '不可归并', target: '/tasks' })
+    }
+    return envelope(queues)
   }
   if (pathname === '/api/subjects' && method === 'GET') {
     if (state.followUpSearch) {
@@ -492,6 +504,54 @@ const browser = await puppeteer.launch({
 })
 
 const cases = [
+  ['replay-evidence-switch-and-route-diagnostic', async (page, state) => {
+    await page.goto(BASE + '/evidence-replay')
+    await page.waitForSelector('.hero-toggle')
+    assert.equal(await page.$('.receipt-check'), null)
+    assert.equal((await page.$$('.dial-ok')).length, 10)
+    await page.click('.route-lab button')
+    await page.waitForSelector('.route-lab button[aria-pressed=true]')
+    assert.equal(await page.$eval('.lab-reading strong', el => el.innerText), '63.03%')
+    assert.equal(await page.$eval('[data-testid=sample-cif]', el => el.innerText), '63.20%')
+    await page.click('.hero-toggle button:nth-child(2)')
+    await page.waitForSelector('.case-result.is-blocked')
+    assert.equal((await page.$$('.dial-missing')).length, 2)
+    assert.equal(await page.$('.route-lab'), null)
+    assert.equal(await page.$('[data-testid=sample-cif]'), null)
+    assert.equal(state.requests.filter(r => r.path.includes('timepoint-graph')).length, 0)
+    await page.goBack()
+    await page.waitForSelector('.route-lab button[aria-pressed=false]')
+    await page.setViewport({ width: 375, height: 820 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 375)
+  }],
+  ['research-receipt-check-mismatch-and-outage', async (page, state) => {
+    await login(page, 'researcher')
+    await page.goto(BASE + '/evidence-replay')
+    await page.waitForSelector('.receipt-check button')
+    for (const [flag, message] of [['normal', '逐字段一致'], ['mismatch', '回执有差异'], ['unavailable', '未核实']]) {
+      state[flag] = true
+      await page.click('.receipt-check button')
+      await page.waitForFunction(t => document.querySelector('.receipt-check').innerText.includes(t), {}, message)
+      state[flag] = false
+    }
+    assert.equal(state.requests.filter(r => r.path.includes('timepoint-graph/examples/')).length, 6)
+    assert.equal(await page.$eval('[data-testid=sample-cif]', el => el.innerText), '63.20%')
+  }],
+  ['doctor-archive-queues-keep-identities-separate', async (page, state) => {
+    state.sameName = true
+    await login(page, 'doctor')
+    await clickButtonByText(page, 'button', '按档案查看')
+    await page.waitForSelector('.archive-split nav button')
+    assert.equal((await page.$$('.archive-split nav button')).length, 2)
+    assert.equal((await page.$$('.archive-body .lane')).length, 5)
+    if (process.env.OUT) await page.screenshot({ path: path.join(process.env.OUT, 'archive.png') })
+    await clickButtonByText(page, '.archive-split nav button', 'CARE-E2E-102')
+    assert.equal((await page.$$('.archive-body .lane')).length, 1)
+    assert.ok(!(await page.$eval('.archive-body', el => el.innerText)).includes('质控异常'))
+    await clickButtonByText(page, '.archive-split nav button', 'CARE-E2E-101')
+    await clickButtonByText(page, '.archive-body button', '质控异常')
+    await page.waitForFunction(() => location.pathname === '/quality' && location.search.includes('subjectId=101'))
+  }],
   ['researcher-cannot-open-clinical-booking-tools', async (page) => {
     await login(page, 'researcher')
     await page.goto(`${BASE}/followups`, { waitUntil: 'domcontentloaded' })
@@ -503,7 +563,8 @@ const cases = [
     await page.goto(`${BASE}/evidence-replay?case=unknown-availability#case`)
     await page.waitForSelector('.case-result.is-blocked')
     assert.equal(await page.$('[data-testid="sample-cif"]'), null)
-    await clickButtonByText(page, '.case-switch button', '索引前可用')
+    await page.click('#case-title + a')
+    await clickButtonByText(page, '.hero-toggle button', '提前一天可用')
     await page.waitForSelector('[data-testid="sample-cif"]')
     assert.match(await page.$eval('.case-result', el => el.innerText), /人工样例预测/)
     assert.equal(new URL(page.url()).searchParams.get('case'), 'before-index')

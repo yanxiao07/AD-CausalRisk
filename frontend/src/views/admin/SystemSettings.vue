@@ -382,6 +382,7 @@ async function loadResearchModels() {
   loadedModels.value = []
   try {
     const data = await getLoadedResearchModels()
+    if (!Array.isArray(data?.models)) throw new Error('模型状态响应不完整')
     loadedStatus.value = data.status
     loadedModels.value = data.models
   } catch {

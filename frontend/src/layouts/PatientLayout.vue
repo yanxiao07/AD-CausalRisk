@@ -1,6 +1,6 @@
 <template>
   <!-- 适老布局：不挂载侧边栏，单列、大字号、大触控目标 -->
-  <div class="patient">
+  <div class="patient" :class="{ 'patient--large': large }">
     <header class="patient__bar">
       <div class="patient__brand">
         <span class="patient__mark" aria-hidden="true">AD</span>
@@ -10,6 +10,8 @@
       </div>
 
       <div class="patient__actions">
+        <button type="button" class="patient__size" :aria-pressed="large" aria-label="大字模式"
+          @click="toggleSize">{{ large ? '标准字' : '大字' }}</button>
         <NotificationBell />
         <el-button class="patient__logout" size="large" text aria-label="退出登录" @click="onLogout">
           <span class="patient__logout-full">退出登录</span>
@@ -29,12 +31,19 @@
 </template>
 
 <script setup>
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { logout } from '@/api/auth.js'
 import NotificationBell from '@/components/common/NotificationBell.vue'
 
 const router = useRouter()
+const large = ref(false)
+try { large.value = sessionStorage.getItem('patient.largeText') === '1' } catch { /* optional preference */ }
+function toggleSize() {
+  large.value = !large.value
+  try { sessionStorage.setItem('patient.largeText', large.value ? '1' : '0') } catch { /* session only */ }
+}
 
 async function onLogout() {
   try {
@@ -66,7 +75,25 @@ async function onLogout() {
   color: var(--ink);
 }
 
+.patient__main :deep(.back-link),
+.patient__main :deep(.hcard__retry) { min-height: 44px; }
+.patient__main :deep(.back-link:focus-visible) { outline: 3px solid var(--brand-700); outline-offset: 2px; }
+.patient__size {
+  min-width: 48px;
+  min-height: 44px;
+  padding: 0 8px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--brand-700);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.patient__size[aria-pressed="true"] { color: white; background: var(--brand-700); }
+.patient__size:focus-visible { outline: 3px solid var(--brand-700); outline-offset: 2px; }
 .patient__actions {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -132,17 +159,34 @@ async function onLogout() {
   text-align: center;
   font-size: 14px;
   line-height: 1.8;
-  color: var(--soft);
+  color: var(--muted);
 }
 @media (max-width: 480px) {
   .patient__bar { gap: 8px; padding: 9px 14px; }
   .patient__brand { gap: 9px; }
-  .patient__brand strong { white-space: nowrap; font-size: 1.1rem; }
+  .patient__brand strong { font-size: 1.1rem; }
   .patient__mark { width: 34px; height: 34px; flex-basis: 34px; border-radius: 9px; font-size: .76rem; }
   .patient__actions { gap: 3px; }
   .patient__logout { padding-inline: 8px; min-width: 44px; }
   .patient__logout-full { display: none; }
   .patient__logout-short { display: inline; }
   .patient__main { padding-top: 15px; }
+}
+@media (max-width: 410px) {
+  .patient__mark { display: none; }
+  .patient__brand strong { font-size: 1rem; }
+}
+@media (max-width: 350px) {
+  .patient__bar { flex-wrap: wrap; }
+  .patient__actions { margin-left: auto; }
+}
+</style>
+
+<style>
+@media screen {
+  html:has(.patient--large) { font-size: 125%; }
+  .patient--large { --el-font-size-base: 23px; --el-font-size-medium: 23px; }
+  .patient--large .el-button { white-space: normal; min-height: 48px; height: auto; line-height: 1.45; }
+  .patient--large .el-button > span { overflow-wrap: anywhere; }
 }
 </style>

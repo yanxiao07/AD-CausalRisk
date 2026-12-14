@@ -15,7 +15,7 @@ function run(args, env = process.env) {
 
 await run(['--test', 'scripts/business-dates.test.mjs'])
 
-const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: true } })
+const server = await createServer({ server: { host: '127.0.0.1', port: 5227, strictPort: false } })
 try {
   await server.listen()
   const { port } = server.httpServer.address()
@@ -24,6 +24,7 @@ try {
   await run(['scripts/e2e-archive-history.mjs'], env)
   await run(['scripts/e2e-archive-history.mjs', '--partial-failure'], env)
   await run(['scripts/e2e-attachment-downloads.mjs'], env)
+  await run(['scripts/e2e-role-print.mjs'], env)
 } finally {
   await server.close()
 }

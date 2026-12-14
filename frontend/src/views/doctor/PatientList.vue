@@ -12,6 +12,7 @@
           class="status-filter"
           size="default"
           clearable
+          aria-label="档案状态"
           placeholder="档案状态"
           @change="search"
         >
@@ -21,7 +22,8 @@
         <el-input
           v-model="keyword"
           class="search"
-          placeholder="按档案编号或别名搜索（服务端）"
+          aria-label="按档案编号或别名搜索"
+          placeholder="搜索档案编号或别名"
           clearable
           :prefix-icon="Search"
           @keyup.enter="search"
@@ -1369,6 +1371,12 @@ onBeforeUnmount(() => {
 
 .status-filter {
   width: 130px;
+}
+
+@media (max-width: 767px) {
+  .search, .status-filter { width: 100%; }
+  .search :deep(.el-input__wrapper),
+  .status-filter :deep(.el-select__wrapper) { min-height: 44px; }
 }
 
 .skeleton {

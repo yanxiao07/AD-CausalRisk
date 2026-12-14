@@ -760,6 +760,7 @@ watch(view, async (section) => {
 }
 
 .boundary-alert {
+  width: auto;
   margin: 14px 18px 0;
 }
 

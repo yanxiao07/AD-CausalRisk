@@ -3,24 +3,17 @@
     <PageHeader back title="历史规则报告" :subtitle="subtitle" :terms="['window', 'review']">
       <template #extra>
         <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
-        <el-button type="primary" :icon="Printer" :disabled="!report" @click="print">
+        <el-button type="primary" :icon="Printer" :disabled="!report || loading" @click="print">
           打印 / 另存为 PDF
         </el-button>
-        <el-tooltip
-          content="后端生成的文本版 PDF（版式与页面不同）；需要与页面一致的版式请用「打印 / 另存为 PDF」"
-          placement="bottom"
-        >
-          <el-button :icon="Download" :disabled="!report" :loading="downloading" @click="download">
-            下载文本版 PDF
-          </el-button>
-        </el-tooltip>
-        <el-dropdown :disabled="!report" @command="downloadFormat">
-          <el-button :icon="Download" :disabled="!report" :loading="downloading">
-            导出研究归档
+        <el-dropdown :disabled="!report || loading" trigger="click" @command="exportReport">
+          <el-button :icon="Download" :disabled="!report || loading" :loading="downloading">
+            下载报告
             <el-icon class="el-icon--right"><ArrowDown /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
+              <el-dropdown-item command="pdf">PDF</el-dropdown-item>
               <el-dropdown-item command="html">HTML</el-dropdown-item>
               <el-dropdown-item command="json">JSON</el-dropdown-item>
             </el-dropdown-menu>
@@ -38,16 +31,16 @@
       @action="load"
     />
 
-    <el-skeleton v-else-if="loading && !report" :rows="10" animated />
+    <el-skeleton v-else-if="loading" :rows="10" animated />
 
     <article v-else-if="report" id="report-sheet" class="sheet">
       <header class="sheet__head">
         <div>
           <p class="sheet__brand">AD-CausalRisk</p>
-          <h1 class="sheet__title">个体化风险评估报告</h1>
+          <h1 class="sheet__title">个体化风险评估报告 · 历史演示</h1>
           <p class="sheet__sub">
             评估编号 #{{ report.assessmentId }} · 任务 #{{ report.taskId }} ·
-            生成于 {{ formatTime(new Date().toISOString()) }}
+            生成于 {{ formatTime(report.createdAt) }}
           </p>
         </div>
         <div class="sheet__stamp">
@@ -82,7 +75,7 @@
         <h2 class="sheet__h2">风险结论</h2>
         <div class="verdict">
           <div>
-            <p class="verdict__label">AD 风险概率</p>
+            <p class="verdict__label">演示排序分数（非发病概率）</p>
             <p class="verdict__value" :class="{ 'is-empty': riskScore === null }">
               {{ riskScore === null ? '不可用（数据不足）' : `${(riskScore * 100).toFixed(1)}%` }}
             </p>
@@ -93,17 +86,7 @@
           </div>
           <div class="verdict__side">
             <StatusTag :type="report.agentResult?.riskLevel || 'UNAVAILABLE'" />
-            <span class="verdict__hint">
-              {{
-                report.agentResult?.riskLevel === 'HIGH'
-                  ? '建议纳入专项随访队列'
-                  : report.agentResult?.riskLevel === 'MEDIUM'
-                    ? '建议年度复查并关注认知变化'
-                    : report.agentResult?.riskLevel === 'LOW'
-                      ? '常规随访即可'
-                      : '本次未给出可用风险值'
-              }}
-            </span>
+            <span class="verdict__hint">SYNTHETIC_DEMO · 不用于诊疗决策</span>
           </div>
         </div>
       </section>
@@ -119,7 +102,7 @@
       </section>
 
       <section v-if="report.agentResult?.graph" class="sheet__block sheet__block--graph">
-        <h2 class="sheet__h2">个体因果网络</h2>
+        <h2 class="sheet__h2">条件关联图</h2>
         <CausalGraph :graph="report.agentResult.graph" :height="320" />
       </section>
 
@@ -133,7 +116,7 @@
 
       <footer class="sheet__foot">
         <p>
-          本报告由因果风险模型生成，<strong>仅供科研与临床辅助参考，不构成诊断</strong>；
+          本报告为历史规则演示，<strong>仅供软件演示，不构成诊断</strong>；
           连线表示条件性关联，不是病因证明。最终解释以医生复核意见为准。
         </p>
         <p class="sheet__foot-meta">
@@ -145,19 +128,45 @@
       </footer>
     </article>
 
-    <p class="hint no-print">
-      「打印 / 另存为 PDF」使用浏览器打印，版式与页面一致；「下载文本版 PDF」是后端 PDFBox
-      生成的纯文本版本，只包含文字结论，不含图表与版式。
-    </p>
+    <p class="hint">打印预览按当前角色排版，可另存为 PDF。下载报告可选择 PDF、HTML 或 JSON。</p>
+    <PrintSheet :title="isDoctor ? '历史评估复核单' : '历史规则核查报告'"
+      kind="SYNTHETIC_DEMO · 软件演示" :identity="subtitle"
+      notice="合成数据演示。排序分数不代表发病概率，连线不证明病因，不可用于诊断或治疗决策。">
+      <p v-if="!report || loading">报告尚不可用，请返回页面核对。</p>
+      <template v-else>
+        <h2>档案与评估</h2>
+        <p>档案 {{ subject?.subjectCode || report.subjectId || '未提供' }} · 预测窗口 {{ predictionWindow == null ? '未提供' : predictionWindow + ' 个月' }}</p>
+        <p class="print-lead">演示排序分数 {{ riskScore ?? '不可用' }} · {{ agent.riskLevel || 'UNAVAILABLE' }}</p>
+        <p>评估生成于 {{ formatTime(report.createdAt) }} · 复核状态 {{ reviewLabel }} · 质控 {{ agent.qualityStatus || '未提供' }}</p>
+        <h2>关键解释与限制</h2>
+        <p v-for="(item, i) in explanations" :key="i"><b>{{ item.label || item.feature }}</b>　{{ item.interpretation || item.message }}</p>
+        <p v-if="agent.missingModalities?.length">缺失模态 {{ agent.missingModalities.join('、') }}</p>
+        <p v-for="(note, i) in [...warnings, ...limitations]" :key="'note' + i">{{ note }}</p>
+        <p v-if="!explanations.length">暂无可用解释。</p>
+        <template v-if="!isDoctor && agent.graph?.edges?.length">
+          <h2>条件关联 · 历史图谱</h2>
+          <table>
+            <thead><tr><th>起点</th><th>终点</th><th>说明</th></tr></thead>
+            <tbody><tr v-for="(edge, i) in agent.graph.edges" :key="i">
+              <td>{{ edge.from }}</td><td>{{ edge.to }}</td><td>{{ edge.note || '—' }}</td>
+            </tr></tbody>
+          </table>
+        </template>
+        <h2>版本记录</h2>
+        <p>数据 {{ agent.dataVersion || '—' }} · 模型 {{ agent.modelVersion || '—' }}</p>
+        <p v-if="!isDoctor">运行 {{ agent.runId || '—' }} · 契约 {{ agent.contractVersion || '—' }} · 工作流 {{ agent.workflowVersion || '—' }}</p>
+      </template>
+    </PrintSheet>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, watch, ref } from 'vue'
 import { formatDateTime as formatTime } from '@/utils/datetime.js'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowDown, Download, Printer, Refresh, WarningFilled } from '@element-plus/icons-vue'
+import PrintSheet from '@/components/common/PrintSheet.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import StatusTag from '@/components/common/StatusTag.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -171,6 +180,8 @@ const route = useRoute()
 const userStore = useUserStore()
 
 const report = ref(null)
+const isDoctor = computed(() => userStore.primaryRole === 'DOCTOR')
+const agent = computed(() => report.value?.agentResult || {})
 const subject = ref(null)
 /** 预测窗口来自任务输入快照（agentResult 本身不含该字段） */
 const predictionWindow = ref(null)
@@ -186,7 +197,7 @@ const subtitle = computed(() =>
 
 const riskScore = computed(() => {
   const value = report.value?.agentResult?.riskScore
-  return typeof value === 'number' ? value : null
+  return Number.isFinite(value) && agent.value.status !== 'BLOCKED' && agent.value.riskLevel !== 'UNAVAILABLE' && agent.value.qualityStatus !== 'BLOCKED' ? value : null
 })
 
 const explanations = computed(() =>
@@ -207,7 +218,12 @@ const reviewLabel = computed(
     })[report.value?.reviewStatus] || '—'
 )
 
+let requestId = 0
 async function load() {
+  const sequence = ++requestId
+  report.value = null
+  subject.value = null
+  loading.value = false
   const id = Number(route.params.assessmentId)
   if (!Number.isInteger(id) || id <= 0) {
     loadError.value = '评估编号无效，请从报告列表重新进入。'
@@ -218,24 +234,30 @@ async function load() {
   predictionWindow.value = null
   try {
     const data = await getReport(id)
+    if (sequence !== requestId) return
     report.value = data
     if (data?.taskId) {
       try {
         const input = await getAssessmentTaskInput(data.taskId)
+        if (sequence !== requestId) return
         predictionWindow.value = input?.request?.predictionWindowMonths ?? null
       } catch {
+        if (sequence !== requestId) return
         predictionWindow.value = null
       }
     }
     if (data?.subjectId) {
       try {
         const detail = await getSubjectDetail(data.subjectId)
+        if (sequence !== requestId) return
         subject.value = detail?.subject ?? null
       } catch {
+        if (sequence !== requestId) return
         subject.value = null
       }
     }
   } catch (problem) {
+    if (sequence !== requestId) return
     report.value = null
     subject.value = null
     predictionWindow.value = null
@@ -246,23 +268,13 @@ async function load() {
           ? '当前账号无权读取该评估的报告。'
           : problem?.message || `评估 #${id} 的报告载入失败，请稍后重试。`
   } finally {
-    loading.value = false
+    if (sequence === requestId) loading.value = false
   }
 }
 
-/** 浏览器打印：版式与页面一致，可在打印对话框里"另存为 PDF"。 */
+
 function print() {
   window.print()
-}
-
-/** 后端文本版 PDF（PDFBox + ReportSans.ttf），只含文字结论。 */
-async function download() {
-  await exportReport('pdf')
-}
-
-/** HTML / JSON 研究归档：与 PDF 共用下载端点，仅 format 不同。 */
-async function downloadFormat(format) {
-  await exportReport(format)
 }
 
 async function exportReport(format) {
@@ -279,7 +291,7 @@ async function exportReport(format) {
   }
 }
 
-onMounted(load)
+watch(() => route.params.assessmentId, load, { immediate: true })
 </script>
 
 <style scoped>
@@ -478,41 +490,11 @@ onMounted(load)
   color: var(--soft);
 }
 
-/* 打印：隐藏外壳与按钮，只留报告纸 */
-@media print {
-  @page {
-    margin: 14mm;
-  }
-
-  .sheet {
-    max-width: none;
-    margin: 0;
-    padding: 0;
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
-  }
-}
-</style>
-
-<!-- 全局打印规则：本页在 SidebarLayout 里，需要隐藏外壳（作用域样式够不到祖先节点） -->
-<style>
-@media print {
-  .shell__aside,
-  .topbar,
-  .page-header,
-  .el-message,
-  .no-print {
-    display: none !important;
-  }
-
-  .shell__main {
-    padding: 0 !important;
-  }
-
-  body,
-  #app {
-    background: #fff !important;
-  }
+.sheet { width: 100%; min-width: 0; box-sizing: border-box; overflow-wrap: anywhere; }
+@media (max-width: 680px) {
+  .sheet { padding: 18px; }
+  .sheet__head, .verdict { flex-direction: column; align-items: stretch; }
+  .kv { grid-template-columns: minmax(0, 1fr); }
+  .verdict__side { align-items: flex-start; }
 }
 </style>

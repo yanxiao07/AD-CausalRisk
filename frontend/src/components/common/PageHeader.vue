@@ -58,11 +58,13 @@ function goBack() {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 16px;
   margin-bottom: 24px;
 }
 
 .page-header__main {
+  flex: 1 1 260px;
   display: flex;
   align-items: flex-start;
   gap: 8px;
@@ -115,7 +117,7 @@ function goBack() {
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  flex-shrink: 0;
+  max-width: 100%;
 }
 
 @media (max-width: 767px) {
@@ -125,6 +127,7 @@ function goBack() {
     margin-bottom: 18px;
   }
 
+  .page-header__main { flex: none; max-width: 100%; }
   .page-header__title {
     font-size: 24px;
   }
@@ -134,6 +137,7 @@ function goBack() {
     justify-content: flex-start;
   }
 
+  .page-header__back, .page-header__extra :deep(.el-button) { min-height: 44px; }
   .page-header__extra :deep(.el-button) {
     flex: 1 1 auto;
     margin-left: 0;

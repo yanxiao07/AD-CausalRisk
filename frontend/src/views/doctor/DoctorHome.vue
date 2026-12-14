@@ -6,6 +6,9 @@
       :terms="['review', 'followup']"
     >
       <template #extra>
+        <el-button v-if="workbench" :aria-pressed="byArchive" @click="byArchive = !byArchive">
+          {{ byArchive ? '按任务查看' : '按档案查看' }}
+        </el-button>
         <el-button @click="router.push('/subjects')">我的患者</el-button>
         <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
       </template>
@@ -24,6 +27,8 @@
       <el-skeleton v-for="n in 5" :key="n" :rows="4" animated class="queue-skeleton" />
     </div>
 
+    <ArchiveQueues v-else-if="byArchive && workbench" :workbench="workbench" :cards="cards"
+      :key="workbench.generatedAt" @open="goQueueItem" />
     <div v-else-if="workbench" class="queue-grid">
       <section v-if="totalHighRisk > 0" class="queue-card queue-card--risk">
         <header class="queue-card__head">
@@ -98,6 +103,7 @@ import {
   Warning,
   WarningFilled
 } from '@element-plus/icons-vue'
+import ArchiveQueues from '@/components/assessment/ArchiveQueues.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import { getDoctorWorkbench } from '@/api/dashboard.js'
 import { featureFields } from '@/components/subject/featureFields.js'
@@ -106,6 +112,7 @@ const router = useRouter()
 const loading = ref(true)
 const loadError = ref('')
 const workbench = ref(null)
+const byArchive = ref(false)
 
 const totalHighRisk = computed(
   () =>
@@ -132,7 +139,7 @@ const cards = computed(() => [
     label: '随访逾期',
     icon: Timer,
     queue: workbench.value?.followUpOverdue || emptyQueue('followUpOverdue'),
-    hint: '按 Asia/Shanghai 日界，昨天及更早到期未处理。',
+    hint: '截至昨天仍未处理的随访，按北京时间统计。',
     empty: '没有逾期随访。'
   },
   {
@@ -199,6 +206,7 @@ async function load() {
   try {
     workbench.value = await getDoctorWorkbench({ limit: 5 })
   } catch (problem) {
+    workbench.value = null
     loadError.value = problem?.message || '工作台待办读取失败，请稍后刷新重试。'
   } finally {
     loading.value = false

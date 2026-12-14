@@ -7,9 +7,12 @@
       :terms="['source', 'dataVersion', 'review', 'cif']"
     >
       <template #extra>
-        <el-dropdown :disabled="!task || exporting" @command="exportReport">
+        <el-button type="primary" :icon="Printer" :disabled="!task || loading" @click="printReport">
+          打印 / 另存为 PDF
+        </el-button>
+        <el-dropdown :disabled="!task || exporting" trigger="click" @command="exportReport">
           <el-button :icon="Download" :disabled="!task">
-            {{ isDoctor ? '导出研究报告' : '导出报告' }}
+            下载报告
             <el-icon class="el-icon--right"><ArrowDown /></el-icon>
           </el-button>
           <template #dropdown>
@@ -23,6 +26,54 @@
         <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
       </template>
     </PageHeader>
+
+    <PrintSheet :title="isDoctor ? '认知风险评估与复核报告' : '个体预测与模型验证报告'"
+      :kind="isDoctor ? '医生复核 · 研究参考' : '研究核查 · 个体记录'"
+      :identity="task ? '任务 #' + task.taskId + ' · ' + (task.subjectCode || '档案编号未提供') : ''"
+      notice="仅供研究复核。未校准的累计发生概率不能作为临床风险或诊断依据。模型贡献不代表个体病因或干预效果。">
+      <p v-if="!task || loading">报告尚不可用，请返回页面核对。</p>
+      <template v-else>
+        <h2>{{ isDoctor ? '评估依据' : '数据范围与快照' }}</h2>
+        <p>{{ scopeLabel }} · 索引访视 {{ result.indexDate || '未提供' }} · 任务创建 {{ formatDateTime(task.createdAt) }}</p>
+        <p>资料版本 {{ result.dataVersion || '未提供' }} · {{ inputSummary }}</p>
+        <p v-if="!isDoctor">快照 {{ task.snapshotId ?? '—' }} · {{ result.sourceAuthenticityCertified === true ? '来源已核证' : '未提供来源核证' }}</p>
+        <h2>评估结果 · {{ windowMonths }} 个月</h2>
+        <template v-if="task.status === 'COMPLETED'">
+          <p class="print-lead">阿尔茨海默病 {{ cif(prediction.adCif24m) }}　其他痴呆 {{ cif(prediction.otherDementiaCif24m) }}</p>
+          <p>以上为模型估计的累计发生概率，未校准。缺失值以“—”表示。</p>
+        </template>
+        <p v-else><b>{{ statusTitle }}</b> · {{ task.status }}　{{ statusDescription }}</p>
+        <p v-for="(item, i) in admissionIssues" :key="i">{{ featureLabel(item.feature) }} · {{ issueLabel(item.code) }}（{{ item.severity === 'BLOCK' ? '阻断' : '提示' }}）</p>
+        <template v-if="task.status === 'COMPLETED'">
+          <h2>复核记录</h2>
+          <p>{{ reviewLabel }}　{{ task.reviewComment || '暂无复核意见' }}</p>
+          <p v-if="task.reviewedAt">复核时间 {{ formatDateTime(task.reviewedAt) }}</p>
+          <p v-if="isDoctor">{{ doctorNextStep }}</p>
+          <h2>同次预测的解释</h2>
+          <p v-if="!contributions.length">未提供可核对的分组贡献。</p>
+          <template v-else>
+            <p v-if="reference">参照为{{ reference.label }}，阿尔茨海默病 {{ cif(reference.ad) }}，其他痴呆 {{ cif(reference.other) }}。</p>
+            <p v-else>缺少可核对的解释参照，无法确认比较基准。</p>
+            <p>表 1　各分组对概率的贡献（概率单位，正值提高估计，负值降低估计）</p>
+            <table>
+              <thead><tr><th>分组</th><th>阿尔茨海默病</th><th>其他痴呆</th></tr></thead>
+              <tbody><tr v-for="row in contributions" :key="row.id">
+                <td>{{ featureLabel(row.group) }}</td><td>{{ signed(row.ad) }}</td><td>{{ signed(row.other) }}</td>
+              </tr></tbody>
+            </table>
+            <p v-if="!isDoctor">方法 {{ explanation.method || '—' }} · 重构误差 {{ explanation.reconstructionMaxError ?? '—' }}</p>
+            <p v-if="!isDoctor && reference">参照 SHA-256　{{ reference.sha256 }}</p>
+          </template>
+        </template>
+        <h2>{{ isDoctor ? '模型信息' : '模型与运行追溯' }}</h2>
+        <p>{{ model.family || '未提供模型' }} · {{ model.specification || '—' }} · {{ model.predictionPolicy || '—' }}</p>
+        <template v-if="!isDoctor">
+          <p>模型 SHA-256　{{ model.artifactSha256 || '—' }}</p>
+          <p>运行标识 {{ task.runId || '—' }} · {{ indexMessage }}</p>
+          <p>本页为单次任务记录，无法据此判断队列验证表现或图结构增益。</p>
+        </template>
+      </template>
+    </PrintSheet>
 
     <el-skeleton v-if="loading" :rows="8" animated />
 
@@ -170,18 +221,22 @@
                 </template>
                 <p v-else>本报告缺少可核对的解释参照。</p>
               </div>
-              <ResearchAttributionGraph :contributions="contributions" />
-              <el-table :data="contributions" size="small">
-                <el-table-column label="因素" min-width="180">
-                  <template #default="{ row }">{{ featureLabel(row.group) }}</template>
-                </el-table-column>
-                <el-table-column label="对阿尔茨海默病估计的影响" min-width="150">
-                  <template #default="{ row }">{{ signed(row.ad) }}</template>
-                </el-table-column>
-                <el-table-column label="对其他痴呆估计的影响" min-width="150">
-                  <template #default="{ row }">{{ signed(row.other) }}</template>
-                </el-table-column>
-              </el-table>
+              <ContributionBalance :key="task.taskId" :rows="contributions" :reference="reference" :prediction="prediction" />
+              <details class="report-evidence">
+                <summary>查看关系图和两种结局的原始贡献值</summary>
+                <ResearchAttributionGraph :contributions="contributions" />
+                <el-table :data="contributions" size="small">
+                  <el-table-column label="因素" min-width="180">
+                    <template #default="{ row }">{{ featureLabel(row.group) }}</template>
+                  </el-table-column>
+                  <el-table-column label="对阿尔茨海默病估计的影响" min-width="150">
+                    <template #default="{ row }">{{ signed(row.ad) }}</template>
+                  </el-table-column>
+                  <el-table-column label="对其他痴呆估计的影响" min-width="150">
+                    <template #default="{ row }">{{ signed(row.other) }}</template>
+                  </el-table-column>
+                </el-table>
+              </details>
           </template>
         </details>
       </DataCard>
@@ -233,7 +288,8 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowDown, Download, Refresh, WarningFilled } from '@element-plus/icons-vue'
+import { ArrowDown, Download, Printer, Refresh, WarningFilled } from '@element-plus/icons-vue'
+import PrintSheet from '@/components/common/PrintSheet.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import TermHelp from '@/components/common/TermHelp.vue'
 import DataCard from '@/components/common/DataCard.vue'
@@ -242,6 +298,7 @@ import StatusTag from '@/components/common/StatusTag.vue'
 import { downloadResearchReport, getResearchReportTask, getValidationIndexStatus } from '@/api/research.js'
 import { saveBlob } from '@/utils/attachments.js'
 import { getSubjectCapabilities } from '@/api/subjects.js'
+import ContributionBalance from '@/components/assessment/ContributionBalance.vue'
 import ResearchAttributionGraph from '@/components/assessment/ResearchAttributionGraph.vue'
 import ResearchAdmissionGuidance from '@/components/assessment/ResearchAdmissionGuidance.vue'
 import FollowUpDialog from '@/components/followup/FollowUpDialog.vue'
@@ -258,7 +315,7 @@ import { useUserStore } from '@/stores/user.js'
 const route = useRoute()
 const router = useRouter()
 const isDoctor = useUserStore().primaryRole === 'DOCTOR'
-const technicalSections = ref(isDoctor ? [] : ['technical'])
+const technicalSections = ref([])
 const resultExpanded = ref(!isDoctor)
 const followUpOpen = ref(false)
 const canArrangeFollowUp = ref(false)
@@ -324,6 +381,10 @@ const doctorNextStep = computed(() => {
     REJECTED: '请查看已记录的复核意见。'
   })[task.value.reviewStatus] || '请查看患者档案。'
 })
+
+function printReport() {
+  if (task.value && !loading.value) window.print()
+}
 
 async function exportReport(format) {
   if (!task.value || exporting.value) return

@@ -46,7 +46,7 @@
             @click="collapsed = !collapsed"
           />
         </el-tooltip>
-        <span v-if="!collapsed" class="shell__version">v0.1 · P7</span>
+        <span v-if="!collapsed" class="shell__version">AD-CausalRisk</span>
       </div>
     </aside>
 

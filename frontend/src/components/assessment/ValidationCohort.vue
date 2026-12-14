@@ -72,7 +72,7 @@
         :current-page="page" :page-size="result.pageSize" :total="result.total" @current-change="load" />
     </template>
   </DataCard>
-  <ValidationRun v-if="canRead && result" :revision="revision" :page-cases="result.items" />
+  <ValidationRun v-if="canRead && result" :print-active="printActive" :refreshing="loading || !!error" :revision="revision" :page-cases="result.items" />
   <ValidationWorkflowPanel
     v-model="workflowOpen"
     :enrollment-id="workflowEnrollmentId"
@@ -90,6 +90,7 @@ import ValidationWorkflowPanel from '@/components/assessment/ValidationWorkflowP
 import { grantValidationCase, listValidationCases, revokeValidationCase } from '@/api/validationCohort.js'
 import { useUserStore } from '@/stores/user.js'
 
+defineProps({ printActive: Boolean })
 const user = useUserStore()
 const canGrant = computed(() => user.hasRole('ADMIN') && !user.hasRole('PATIENT'))
 const canRead = computed(() => user.hasRole('RESEARCHER') && !user.hasRole('PATIENT'))
