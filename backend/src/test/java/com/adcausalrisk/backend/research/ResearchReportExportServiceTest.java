@@ -43,8 +43,27 @@ class ResearchReportExportServiceTest {
         var pdfExport = service.export(9L, "pdf", principal);
         assertThat(pdfExport.contentType()).isEqualTo("application/pdf");
         assertThat(pdfExport.bytes()).startsWith("%PDF".getBytes(StandardCharsets.US_ASCII));
+        try (var doc = org.apache.pdfbox.Loader.loadPDF(pdfExport.bytes())) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(doc);
+            assertThat(text).contains("个体预测与模型验证报告", "5.20%", "mmse", "66cfc253", "第 1 页");
+        }
         verify(audit, org.mockito.Mockito.times(3))
                 .recordQuietly(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    void doctorPdfOmitsPredictionsForBlockedTasksEvenWithStaleValues() throws Exception {
+        var doctor = new AppUserPrincipal(1L, "doctor", "", java.util.List.of("DOCTOR"), true);
+        var t = task(8);
+        var blocked = new ResearchTableAssessmentService.Task(
+                8, 9, 203, t.subjectCode(), t.subjectAlias(), t.runId(), "BLOCKED", null,
+                t.dataScope(), t.result(), t.createdAt(), t.updatedAt(), null, null, null, null);
+        when(tasks.report(8L, doctor)).thenReturn(blocked);
+        try (var doc = org.apache.pdfbox.Loader.loadPDF(service.export(8L, "pdf", doctor).bytes())) {
+            assertThat(new org.apache.pdfbox.text.PDFTextStripper().getText(doc))
+                    .contains("认知风险评估与复核报告", "BLOCKED", "当前状态无可用预测")
+                    .doesNotContain("5.20%", "mmse");
+        }
     }
 
     @Test

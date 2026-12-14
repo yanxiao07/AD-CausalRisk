@@ -1,13 +1,12 @@
 package com.adcausalrisk.backend.report;
 
+import com.adcausalrisk.backend.agent.AgentResult;
 import com.adcausalrisk.backend.assessment.AssessmentService;
 import com.adcausalrisk.backend.audit.AuditService;
 import com.adcausalrisk.backend.common.*;
 import com.adcausalrisk.backend.security.AppUserPrincipal;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import org.apache.pdfbox.pdmodel.*;
-import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.springframework.stereotype.Service;
 
 import java.io.*;
@@ -67,7 +66,7 @@ public class ReportExportService {
         report.put("explanationBasis", "演示规则基准0.18；最终分数截断至[0.05,0.95]；贡献存在四位舍入，路径和预测归因不等于病因或干预效果。");
         try {
             String content = json.writerWithDefaultPrettyPrinter().writeValueAsString(report);
-            String readable = readable(report, outcome.result(), audience);
+
             Export export = switch (format) {
                 case "json" ->
                         new Export(
@@ -82,7 +81,7 @@ public class ReportExportService {
                                      + " sans-serif;color:#183440}pre{white-space:pre-wrap;overflow-wrap:anywhere}h1{font-size:26px}@media"
                                      + " print{body{margin:0}}</style><h1>AD-CausalRisk"
                                      + " 合成研究排序报告</h1><pre>"
-                                                + html(readable)
+                                                + html(readable(report, outcome.result(), audience))
                                                 + "</pre>"
                                                 + (audience.equals("research")
                                                         ? "<details><summary>结构化研究数据</summary><pre>"
@@ -94,7 +93,7 @@ public class ReportExportService {
                                 "text/html;charset=UTF-8",
                                 "assessment-" + id + ".html");
                 case "pdf" ->
-                        new Export(pdf(readable), "application/pdf", "assessment-" + id + ".pdf");
+                        new Export(archivePdf(id, audience, report, outcome.result()), "application/pdf", "assessment-" + id + ".pdf");
                 default ->
                         throw new BusinessException(
                                 ErrorCode.VALIDATION_ERROR, "仅支持HTML、PDF、JSON导出");
@@ -207,47 +206,65 @@ public class ReportExportService {
                 .replace("\"", "&quot;");
     }
 
-    private byte[] pdf(String text) throws IOException {
-        try (var document = new PDDocument();
-                var fontStream = getClass().getResourceAsStream("/fonts/ReportSans.ttf");
-                var bytes = new ByteArrayOutputStream()) {
-            if (fontStream == null) throw new IOException("Missing bundled report font");
-            var font = PDType0Font.load(document, fontStream, true);
-            List<String> lines = new ArrayList<>();
-            for (String paragraph : text.split("\n", -1)) {
-                StringBuilder line = new StringBuilder();
-                for (int cp : paragraph.codePoints().toArray()) {
-                    String glyph = new String(Character.toChars(cp));
-                    try {
-                        font.encode(glyph);
-                    } catch (IllegalArgumentException unsupported) {
-                        glyph = "[U+" + Integer.toHexString(cp).toUpperCase(Locale.ROOT) + "]";
-                    }
-                    if (font.getStringWidth(line + glyph) / 1000 * 10 > 505) {
-                        lines.add(line.toString());
-                        line.setLength(0);
-                    }
-                    line.append(glyph);
-                }
-                lines.add(line.toString());
-            }
-            for (int start = 0; start < lines.size(); start += 48) {
-                var page = new PDPage();
-                document.addPage(page);
-                try (var stream = new PDPageContentStream(document, page)) {
-                    stream.beginText();
-                    stream.setFont(font, 10);
-                    stream.setLeading(15);
-                    stream.newLineAtOffset(44, 750);
-                    for (int i = start; i < Math.min(start + 48, lines.size()); i++) {
-                        stream.showText(lines.get(i));
-                        stream.newLine();
-                    }
-                    stream.endText();
-                }
-            }
-            document.save(bytes);
-            return bytes.toByteArray();
+    private byte[] archivePdf(long id, String audience, Map<String, Object> report,
+                              AgentResult result) throws IOException {
+        boolean research = audience.equals("research");
+        var pdf = new ReportPdf("合成研究排序报告 · " + (research ? "历史规则核查" : "医生复核"),
+                "SYNTHETIC_DEMO  /  #" + id);
+        pdf.text(report.get("notice").toString())
+                .section("档案与评估")
+                .text("档案 #" + report.get("subjectId") + "   /   任务 #" + report.get("taskId")
+                        + "   /   复核状态 " + report.get("reviewStatus"))
+                .text("导出时间 " + ReportPdf.timestamp(report.get("generatedAt")))
+                .text("演示排序分数 " + (result.riskScore() == null ? "不可用（BLOCKED）" : result.riskScore())
+                        + "   /   演示等级 " + result.riskLevel() + "   /   质量状态 " + result.qualityStatus())
+                .section("解释与基准").text(report.get("explanationBasis").toString());
+        for (var item : result.explanations()) {
+            pdf.text(item.label() + "   /   " + item.contribution() + "   /   " + item.direction()
+                    + "   /   " + item.source());
+            String note = item.interpretation() == null ? item.message() : item.interpretation();
+            if (note != null) pdf.text(note);
         }
+        if (!result.missingModalities().isEmpty()) {
+            pdf.text("缺失模态 " + String.join("、", result.missingModalities()));
+        }
+        result.warnings().forEach(pdf::text);
+        result.limitations().forEach(pdf::text);
+        pdf.section("复核记录");
+        var reviews = json.valueToTree(report.get("reviews"));
+        if (reviews.isEmpty()) pdf.text("暂无复核记录");
+        for (var row : reviews) {
+            pdf.text(row.path("decision").asText("—") + "   /   " + row.path("reviewerName").asText("—")
+                    + "   /   " + ReportPdf.timestamp(row.path("reviewedAt").asText("—")));
+            pdf.text(row.path("comment").asText("未填写意见"));
+        }
+        pdf.section("输入快照与版本")
+                .text("数据 " + result.dataVersion() + "   /   模型 " + result.modelVersion())
+                .text("工作流 " + result.workflowVersion() + "   /   契约 " + result.contractVersion());
+        if (report.containsKey("inputBindingLimitation")) pdf.text(report.get("inputBindingLimitation").toString());
+        for (var row : json.valueToTree(report.get("inputBinding"))) {
+            pdf.text("快照 " + row.path("dataVersion").asText("—") + "   /   "
+                    + ReportPdf.timestamp(row.path("capturedAt").asText("—")));
+            pdf.text("输入摘要 " + row.path("inputDigest").asText("—"));
+        }
+        if (research) {
+            var graph = result.graph();
+            if (!graph.paths().isEmpty()) pdf.section("解释路径（非病因证明）");
+            for (var path : graph.paths()) {
+                pdf.text(String.join(" → ", path.nodes()) + "   /   " + path.status() + "   /   " + path.evidenceLevel());
+            }
+            if (!graph.nodes().isEmpty()) pdf.section("观测节点");
+            for (var node : graph.nodes()) {
+                pdf.text(node.label() + "   /   " + node.status() + "   /   " + ReportPdf.timestamp(node.observedAt())
+                        + "   /   " + node.evidenceLevel());
+            }
+            if (!graph.edges().isEmpty()) pdf.section("条件关联");
+            for (var edge : graph.edges()) pdf.text(edge.from() + " → " + edge.to() + "   /   " + edge.note());
+            if (!result.stages().isEmpty()) pdf.section("实际执行轨迹");
+            for (var stage : result.stages()) {
+                pdf.text(stage.stage() + "   /   " + stage.status() + "   /   " + stage.durationMs() + " ms");
+            }
+        }
+        return pdf.render();
     }
 }
