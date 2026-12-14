@@ -17,7 +17,7 @@
     <el-tabs v-model="activeTab" class="tabs">
       <el-tab-pane label="获授权病例" name="validation" lazy>
         <div class="stack">
-          <ValidationCohort />
+          <ValidationCohort :print-active="activeTab === 'validation'" />
           <details class="evidence-details">
             <summary>正式外部验证与版本复评条件</summary>
             <ol class="validation-list">
@@ -31,6 +31,10 @@
       <el-tab-pane label="研究工具" name="tools" lazy>
         <DataCard title="从资料导入到报告" subtitle="这里处理另行登记的受控研究资料和测试样例。">
           <ol class="tool-links">
+            <li>
+              <RouterLink :to="{ name: 'EvidenceReplay' }">核对影像可用时间</RouterLink>
+              <span>比较两份人工样例、查看删边差值，按需与研究服务核对。</span>
+            </li>
             <li>
               <RouterLink :to="{ name: 'ImportCenter' }">导入测试资料</RouterLink>
               <span>上传测试 CSV，查看预检和导入错误。</span>

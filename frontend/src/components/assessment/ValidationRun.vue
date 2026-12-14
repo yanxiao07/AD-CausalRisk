@@ -1,4 +1,44 @@
 <template>
+  <PrintSheet v-if="printActive" title="24 个月队列验证摘要" kind="研究员留存 · 聚合报告"
+    :identity="printable ? report.project + ' · 报告 ' + report.id : ''"
+    notice="仅供研究核查。演练结果不能替代独立验证或临床验证。可达范围反映未知结局的不同取值，不属于置信区间。">
+    <p v-if="!printable">当前没有可核对的队列报告，请返回页面确认项目和模型版本。</p>
+    <template v-else>
+      <h2>验证范围</h2>
+      <p>{{ labels[report.status] }} · 冻结 {{ report.includedCases }} 条预测 · {{ formatDateTime(report.createdAt) }}</p>
+      <p>方法 {{ report.method || '未提供' }}</p>
+      <p v-if="report.reason">{{ reasons[report.reason] || '请核对验证条件。' }}</p>
+      <template v-if="metrics">
+        <h2>结局与预测表现</h2>
+        <table><tbody>
+          <tr><th scope="row">已知 / 未知结局</th><td>{{ metrics.knownCases }} / {{ metrics.unknownCases }}</td></tr>
+          <tr><th scope="row">已知结局 AUC</th><td>{{ number(metrics.knownSubsetAuc) }}</td></tr>
+          <tr><th scope="row">已知结局 Brier</th><td>{{ number(metrics.knownSubsetBrier) }}</td></tr>
+          <tr><th scope="row">平均预测概率</th><td>{{ percent(metrics.meanPrediction) }}</td></tr>
+          <tr><th scope="row">实际 AD 率</th><td>{{ range(metrics.observedRateBounds, percent) }}</td></tr>
+          <tr><th scope="row">全组 Brier</th><td>{{ range(metrics.brierBounds, number) }}</td></tr>
+        </tbody></table>
+        <template v-if="extensions?.calibrationBins?.length">
+          <h2>校准分箱</h2>
+          <table>
+            <thead><tr><th>预测区间</th><th>例数</th><th>平均预测</th><th>实际 AD 率范围</th></tr></thead>
+            <tbody><tr v-for="bin in extensions.calibrationBins" :key="bin.lower">
+              <td>{{ percent(bin.lower) }}–{{ percent(bin.upper) }}</td>
+              <td v-if="bin.suppressed !== false || !Number.isInteger(bin.subjects) || bin.subjects < 5" colspan="3">样本量不足，未展示</td>
+              <template v-else>
+                <td>{{ bin.subjects }}</td><td>{{ percent(bin.meanPrediction) }}</td>
+                <td>{{ range(bin.observedADRateBounds, percent) }}</td>
+              </template>
+            </tr></tbody>
+          </table>
+        </template>
+      </template>
+      <p v-else>本报告不展示验证指标。</p>
+      <h2>版本与追溯</h2>
+      <p>模型 SHA-256　{{ report.artifactSha256 }}</p>
+      <p>快照 SHA-256　{{ report.snapshotSha256 }}</p>
+    </template>
+  </PrintSheet>
   <DataCard title="队列验证报告" subtitle="按项目和模型版本汇总已保存预测及随访结局，当前支持演练。">
     <p v-if="scopesLoading" role="status">正在读取可验证的项目和模型版本…</p>
     <el-alert v-else-if="scopeError" :title="scopeError" type="error" :closable="false" />
@@ -16,12 +56,13 @@
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
       <div v-if="report" class="report" aria-live="polite">
         <h3>验证报告</h3>
+        <el-button v-if="printActive" :disabled="!printable" @click="printReport">打印队列摘要 / 保存 PDF</el-button>
         <p>{{ labels[report.status] }} · 冻结 {{ report.includedCases }} 条预测 · {{ formatDateTime(report.createdAt) }}</p>
         <p v-if="report.reason">{{ reasons[report.reason] }}</p>
         <dl class="result-grid">
           <div><dt>模型产物摘要</dt><dd>{{ report.artifactSha256 }}</dd></div>
           <div><dt>验证快照摘要</dt><dd>{{ report.snapshotSha256 }}</dd></div>
-          <template v-if="report.metrics">
+          <template v-if="metrics">
             <div><dt>已知 / 未知结局</dt><dd>{{ report.metrics.knownCases }} / {{ report.metrics.unknownCases }}</dd></div>
             <div><dt>已知结局 AUC</dt><dd>{{ number(report.metrics.knownSubsetAuc) }}</dd></div>
             <div><dt>已知结局 Brier</dt><dd>{{ number(report.metrics.knownSubsetBrier) }}</dd></div>
@@ -30,7 +71,7 @@
             <div><dt>全组 Brier 可达范围</dt><dd>{{ range(report.metrics.brierBounds, number) }}</dd></div>
           </template>
         </dl>
-        <p v-if="report.metrics">AUC 只使用结局已知的病例。可达范围反映未知结局的不同取值，供演练核查。</p>
+        <p v-if="metrics">AUC 只使用结局已知的病例。可达范围反映未知结局的不同取值，供演练核查。</p>
         <template v-if="extensions">
           <el-alert class="research-notice" title="研究验证用途，非临床诊断。" type="warning" :closable="false" />
           <div class="extension-grid">
@@ -156,6 +197,7 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
+import PrintSheet from '@/components/common/PrintSheet.vue'
 import DataCard from '@/components/common/DataCard.vue'
 import {
   compareValidationReports,
@@ -166,6 +208,8 @@ import {
 import { formatDateTime } from '@/utils/datetime.js'
 
 const props = defineProps({
+  printActive: Boolean,
+  refreshing: Boolean,
   revision: { type: Number, required: true },
   pageCases: { type: Array, required: true }
 })
@@ -191,7 +235,20 @@ const running = ref(false)
 const report = ref(null)
 const error = ref('')
 let sequence = 0
-const extensions = computed(() => report.value?.metrics?.extensions || null)
+const labels = { COMPLETED: '演练计算完成', SUPPRESSED: '样本或分组不足', BLOCKED: '待补独立验证资料' }
+const metrics = computed(() => report.value?.status === 'COMPLETED' ? report.value.metrics : null)
+const extensions = computed(() => metrics.value?.extensions || null)
+const printable = computed(() => {
+  const current = report.value
+  const scope = selected.value?.scope
+  return !!(current?.id && scope && current.project === scope.project &&
+    current.artifactSha256 === scope.artifactSha256 && current.snapshotSha256 &&
+    Object.hasOwn(labels, current.status) && !props.refreshing && !loading.value &&
+    !running.value && !error.value && !scopeError.value && !scopesLoading.value)
+})
+function printReport() {
+  if (printable.value) window.print()
+}
 const compareLeft = ref('')
 const compareRight = ref('')
 const comparison = ref(null)
@@ -199,7 +256,6 @@ const comparing = ref(false)
 const compareError = ref('')
 const canCompare = computed(() => compareLeft.value && compareRight.value && compareLeft.value !== compareRight.value)
 
-const labels = { COMPLETED: '演练计算完成', SUPPRESSED: '样本或分组不足', BLOCKED: '待补独立验证资料' }
 const reasons = {
   SMALL_OUTCOME_RISK_CELL: '当前病例不足以发布指标。任一非空的结局与风险分组少于 5 例时，指标保持空白。',
   INDEPENDENT_PROTOCOL_REQUIRED: '真实验证需要已核准的目标队列、独立性和结局方案。'
@@ -247,9 +303,13 @@ watch(() => props.revision, async (_, previous, onCleanup) => {
   scopeError.value = ''
   try {
     const values = await listValidationScopes()
+    if (!Array.isArray(values) || values.some(row => typeof row?.artifactSha256 !== 'string')) {
+      throw new Error('可验证项目列表不完整，请刷新重试。')
+    }
     if (current) scopes.value = values
   } catch (problem) {
     if (!current) return
+    scopes.value = []
     if (problem.httpStatus === 404) usePageScopes.value = true
     else scopeError.value = problem.message || '读取可验证项目失败，可刷新队列重试。'
   } finally {

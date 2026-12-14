@@ -132,8 +132,11 @@ async function reload() {
       listPatientIndexSubjects(),
       listPatientIndex()
     ])
-    subjects.value = subjectRows || []
-    patients.value = patientRows || []
+    if (!Array.isArray(subjectRows) || !Array.isArray(patientRows)) {
+      throw new Error('档案列表不完整，请刷新重试。')
+    }
+    subjects.value = subjectRows
+    patients.value = patientRows
     selected.value = selected.value.filter(s => subjects.value.some(x => x.subjectId === s.subjectId))
   } catch (error) {
     ElMessage.error(error?.message || '加载患者主索引失败')

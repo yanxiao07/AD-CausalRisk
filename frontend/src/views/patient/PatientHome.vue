@@ -62,19 +62,24 @@
           <span class="research-use">研究资料，仅供参考</span>
         </div>
         <div v-if="research?.publishedMessage" class="patient-message" aria-live="polite">
-          <h3>医生给您的说明</h3>
-          <p>{{ research.publishedMessage }}</p>
+          <p class="published-note">{{ research.publishedMessage }}</p>
           <p v-if="research.publishedAt" class="hcard__note">发布于 {{ formatDateTime(research.publishedAt) }}</p>
         </div>
         <p v-else class="hcard__status" aria-live="polite">{{ researchText }}</p>
         <el-button v-if="researchState === 'degraded'" class="hcard__retry" @click="loadResearch">重新加载</el-button>
         <p v-if="research?.subjectCode" class="hcard__note">
-          当前查看的档案 {{ research.alias || research.subjectCode }}（{{ research.subjectCode }}）
+          当前查看的档案 {{ research.alias && research.alias !== research.subjectCode ? research.alias + "（" + research.subjectCode + "）" : research.subjectCode }}
         </p>
       </section>
 
     </div>
 
+    <div class="print-actions">
+      <div>
+        <p role="status">{{ printHint }}</p>
+      </div>
+      <el-button size="large" :icon="Printer" :disabled="!printReady" @click="printSummary">打印摘要 / 保存 PDF</el-button>
+    </div>
     <div class="patient-grid patient-grid--support">
       <section class="hcard" aria-labelledby="doctor-title">
         <h2 id="doctor-title" class="hcard__label">联系医院</h2>
@@ -88,10 +93,7 @@
           <p v-if="doctor?.department || doctor?.officeHours" class="hcard__note">
             {{ [doctor.department, doctor.officeHours].filter(Boolean).join(' · ') }}
           </p>
-          <template v-if="phoneNumber">
-            <a class="call-link" :href="`tel:${phoneNumber}`">拨打电话 <span>{{ doctor.phone }}</span></a>
-            <p class="print-phone">联系电话 {{ doctor.phone }}</p>
-          </template>
+          <a v-if="phoneNumber" class="call-link" :href="`tel:${phoneNumber}`">拨打电话 <span>{{ doctor.phone }}</span></a>
           <p v-else class="hcard__note">这里暂未提供联系电话。请查看医院的复诊通知或联系原就诊科室。</p>
         </template>
       </section>
@@ -100,7 +102,7 @@
         <p v-if="memoState === 'loading'" class="hcard__note" role="status">正在读取备忘…</p>
         <template v-else-if="memoState === 'ready'">
           <p v-if="memoCount === 0" class="hcard__note">还没有备忘。点下面的按钮记下想记住的事。</p>
-          <p v-else class="hcard__note">已有 {{ memoCount }} 条备忘。可以生成卡片像翻单词卡一样复习。</p>
+          <p v-else class="hcard__note">已有 {{ memoCount }} 条备忘。可将备忘生成卡片，方便复习。</p>
         </template>
         <div v-else class="hcard__note" role="status">
           暂时无法读取备忘数量。
@@ -114,24 +116,49 @@
     </div>
 
     <section class="hcard hcard--services" aria-labelledby="services-title">
-      <h2 id="services-title" class="hcard__label">更多服务</h2>
-      <p class="hcard__note">复诊安排、过往记录和资料授权，都可以在这里自己查看和调整。</p>
+      <h2 id="services-title" class="hcard__label">常用服务</h2>
       <div class="service-actions">
-        <el-button size="large" @click="$router.push('/patient/follow-up')">复诊自助</el-button>
-        <el-button size="large" @click="$router.push('/patient/timeline')">健康时间轴</el-button>
-        <el-button size="large" @click="$router.push('/patient/consent')">授权中心</el-button>
+        <el-button size="large" :icon="Calendar" @click="$router.push('/patient/follow-up')">复诊自助</el-button>
+        <el-button size="large" :icon="Clock" @click="$router.push('/patient/timeline')">健康时间轴</el-button>
+        <el-button size="large" :icon="Lock" @click="$router.push('/patient/consent')">授权中心</el-button>
       </div>
     </section>
 
-    <div class="print-actions">
-      <el-button :icon="Printer" @click="printSummary">打印摘要</el-button>
-    </div>
+    <PrintSheet patient title="个人健康与复诊摘要" kind="患者留存"
+      :identity="printReady && research?.subjectCode ? '档案 ' + research.subjectCode : '本人健康档案'"
+      notice="研究资料仅供参考，不能替代诊断。复诊安排如有变动，请以医院最新通知为准。请妥善保管本页。">
+      <p v-if="!printReady" role="status">资料尚未就绪，请返回首页核对后再打印。</p>
+      <template v-else>
+        <h2>下次复诊</h2>
+        <template v-if="nextVisit">
+          <p class="print-lead">{{ formatDateTime(nextVisit.scheduledAt, { weekday: 'long' }) }}</p>
+          <p>{{ appointmentState(nextVisit) }}</p>
+          <table><tbody>
+            <tr v-if="nextVisit.purpose"><th scope="row">复诊事项</th><td>{{ nextVisit.purpose }}</td></tr>
+            <tr><th scope="row">去哪里</th><td>{{ nextVisit.visitLocation || '请联系就诊科室确认。' }}</td></tr>
+            <tr><th scope="row">带什么</th><td>{{ nextVisit.preparation || '请以医院通知为准。' }}</td></tr>
+          </tbody></table>
+        </template>
+        <p v-else>{{ noUpcomingVisit }}</p>
+        <p v-if="followUp?.overdueCount">有 {{ followUp.overdueCount }} 次复诊已过原定时间，请联系医院确认。</p>
+        <h2>医生说明</h2>
+        <p>{{ research?.publishedMessage || researchText }}</p>
+        <p v-if="research?.publishedMessage && research.publishedAt">发布于 {{ formatDateTime(research.publishedAt) }}</p>
+        <h2>联系医院</h2>
+        <p v-if="doctorState === 'degraded'">暂时无法读取联系方式，请查看医院通知。</p>
+        <template v-else>
+          <p>{{ [doctor?.department, doctor?.name, doctor?.officeHours].filter(Boolean).join(' · ') }}</p>
+          <p>{{ phoneNumber ? '联系电话 ' + doctor.phone : '请查看医院通知或联系原就诊科室。' }}</p>
+        </template>
+      </template>
+    </PrintSheet>
   </div>
 </template>
 
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { Printer } from '@element-plus/icons-vue'
+import PrintSheet from '@/components/common/PrintSheet.vue'
+import { Printer, Calendar, Clock, Lock } from '@element-plus/icons-vue'
 import { getMyDoctor, getMyFollowUp, getResearchSummary, respondToFollowUp, getMyMemoSummary } from '@/api/patients.js'
 import { noPatientArchive, noUpcomingVisit, visitUnavailable } from '@/utils/patientFollowUpStatus.js'
 import { formatDateTime } from '@/utils/datetime.js'
@@ -253,8 +280,22 @@ const loadMemos = () => loadSection(
   async () => (await getMyMemoSummary()).totalMemos, memoCount, memoState
 )
 
+const nextVisit = computed(() => {
+  const next = followUp.value?.next
+  return next?.scheduledAt && !['CANCELLED', 'COMPLETED'].includes(next.status) ? next : null
+})
+const printHint = computed(() => {
+  if (bookingBusy.value || [followUpState, doctorState, researchState].some(state => state.value === 'loading')) {
+    return '正在更新摘要，请稍候。'
+  }
+  if (followUpState.value !== 'ready' || researchState.value !== 'ready') return '请先重新读取复诊安排和医生说明。'
+  if (followUp.value?.bound !== true) return '绑定健康档案后可以打印摘要。'
+  return '摘要只列下次复诊、医生说明和联系方式。'
+})
+const printReady = computed(() => !bookingBusy.value && followUpState.value === 'ready' &&
+  followUp.value?.bound === true && researchState.value === 'ready' && doctorState.value !== 'loading')
 function printSummary() {
-  window.print()
+  if (printReady.value) window.print()
 }
 
 onMounted(() => {
@@ -274,7 +315,15 @@ onMounted(() => {
 
 .print-actions {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.print-actions p { font-size: 1rem; color: var(--muted); line-height: 1.6; margin: 6px 0 0; }
+.print-actions .el-button, .service-actions .el-button { min-height: 48px; margin: 0; }
+@media (max-width: 600px) {
+  .print-actions .el-button, .service-actions .el-button { width: 100%; }
 }
 
 .patient-grid {
@@ -302,7 +351,17 @@ onMounted(() => {
   box-shadow: var(--shadow-card);
 }
 
-.hcard--visit { border-color: var(--line-strong); background: var(--bg-soft); }
+.hcard--visit { border-top: 3px solid var(--brand-700); }
+.hcard--visit .hcard__value:not(.is-empty) { color: var(--brand-700); }
+.visit-details > div { display: grid; grid-template-columns: 4em minmax(0, 1fr); gap: 8px; }
+.visit-details { border-block: 1px solid var(--line); padding-block: 14px; }
+.published-note { border-left: 4px solid var(--brand-600); padding: 12px 16px; background: var(--bg-soft); }
+.service-actions .el-button { flex: 1 1 10rem; }
+@media (max-width: 600px) {
+  .service-actions .el-button { flex-basis: 100%; }
+  .print-actions p { font-size: .95rem; }
+  .print-actions .el-button { min-height: 48px; height: auto; padding: 12px; }
+}
 .hcard--research { border-top: 3px solid var(--brand-600); }
 
 .memo-entry-actions {
@@ -409,9 +468,7 @@ onMounted(() => {
   .booking-actions { flex-direction: column; }
   .booking-actions .booking-button { width: 100%; }
 }
-@media print {
-  .booking-actions, .booking-form { display: none; }
-}
+
 
 .call-link {
   display: flex;
@@ -436,45 +493,4 @@ onMounted(() => {
   outline-offset: 4px;
 }
 
-.print-phone {
-  display: none;
-}
-</style>
-
-<style>
-@media print {
-  @page {
-    margin: 16mm;
-  }
-
-  .patient__bar,
-  .patient__foot,
-  .patient-home .print-actions,
-  .patient-home .call-link,
-  .patient-home .hcard__retry {
-    display: none !important;
-  }
-
-  .patient__main {
-    max-width: none;
-    padding: 0;
-  }
-
-  body:has(.patient-home),
-  #app:has(.patient-home),
-  .patient {
-    background: #fff !important;
-  }
-
-  .patient-home .hcard {
-    background: #fff;
-    box-shadow: none;
-    border-color: #d8dee4;
-    break-inside: avoid;
-  }
-
-  .patient-home .print-phone {
-    display: block;
-  }
-}
 </style>

@@ -3,7 +3,7 @@
 export const roleMeta = {
     doctor: {
       label: '医生',
-      title: '查看个体风险分层、因果解释与随访建议。',
+      title: '核对评估依据，记录复核意见并安排随访。',
       cta: '进入医生工作台',
       formTitle: '登录医生工作台',
       accountPlaceholder: '工号或机构邮箱',
@@ -13,7 +13,7 @@ export const roleMeta = {
     },
     researcher: {
       label: '研究员',
-      title: '进入队列研究空间，追溯可解释的因果证据。',
+      title: '核对资料时点、模型贡献与队列验证结果。',
       cta: '进入研究工作台',
       formTitle: '登录研究工作台',
       accountPlaceholder: '研究账号或机构邮箱',

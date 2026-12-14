@@ -3,20 +3,15 @@ package com.adcausalrisk.backend.research;
 import com.adcausalrisk.backend.audit.AuditService;
 import com.adcausalrisk.backend.common.BusinessException;
 import com.adcausalrisk.backend.common.ErrorCode;
+import com.adcausalrisk.backend.report.ReportPdf;
 import com.adcausalrisk.backend.security.AppUserPrincipal;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
-import org.apache.pdfbox.pdmodel.PDPageContentStream;
-import org.apache.pdfbox.pdmodel.font.PDType0Font;
 import org.springframework.stereotype.Service;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -73,7 +68,9 @@ class ResearchReportExportService {
                         "text/html;charset=UTF-8",
                         "research-task-" + taskId + ".html");
                 default -> new Export(
-                        pdf(readable(report, task)),
+                        pdf(report, task, principal.roleCodes().contains("DOCTOR")
+                                && !principal.roleCodes().contains("RESEARCHER")
+                                && !principal.roleCodes().contains("ADMIN")),
                         "application/pdf",
                         "research-task-" + taskId + ".pdf");
             };
@@ -157,47 +154,77 @@ class ResearchReportExportService {
         return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
-    private byte[] pdf(String text) throws IOException {
-        try (var document = new PDDocument();
-                var fontStream = getClass().getResourceAsStream("/fonts/ReportSans.ttf");
-                var bytes = new ByteArrayOutputStream()) {
-            if (fontStream == null) throw new IOException("Missing bundled report font");
-            var font = PDType0Font.load(document, fontStream, true);
-            List<String> lines = new ArrayList<>();
-            for (String paragraph : text.split("\n", -1)) {
-                StringBuilder line = new StringBuilder();
-                for (int cp : paragraph.codePoints().toArray()) {
-                    String glyph = new String(Character.toChars(cp));
-                    try {
-                        font.encode(glyph);
-                    } catch (IllegalArgumentException unsupported) {
-                        glyph = "[U+" + Integer.toHexString(cp).toUpperCase(Locale.ROOT) + "]";
-                    }
-                    if (font.getStringWidth(line + glyph) / 1000 * 10 > 505) {
-                        lines.add(line.toString());
-                        line.setLength(0);
-                    }
-                    line.append(glyph);
-                }
-                lines.add(line.toString());
+    private byte[] pdf(Map<String, Object> report, ResearchTableAssessmentService.Task task,
+                       boolean doctor) throws IOException {
+        var pdf = new ReportPdf(doctor ? "认知风险评估与复核报告" : "个体预测与模型验证报告",
+                "Task #" + task.taskId() + "  /  Snapshot #" + task.snapshotId());
+        JsonNode result = task.result() == null ? json.createObjectNode() : task.result();
+        JsonNode model = result.path("model");
+        pdf.text(report.get("notice").toString())
+                .section("01   资料与任务")
+                .text("档案 " + task.subjectCode() + "   /   " + task.dataScope()
+                        + "   /   索引访视 " + result.path("indexDate").asText("—"))
+                .text("状态 " + task.status() + "   /   资料版本 " + result.path("dataVersion").asText("—"))
+                .text("导出时间 " + ReportPdf.timestamp(report.get("generatedAt")))
+                .section("02   24 个月累计发生概率");
+        boolean completed = "COMPLETED".equals(task.status());
+        if (completed) {
+            var prediction = result.path("prediction");
+            pdf.text("阿尔茨海默病   " + percent(prediction, "adCif24m"))
+                    .text("其他痴呆   " + percent(prediction, "otherDementiaCif24m"));
+        } else {
+            pdf.text("当前状态无可用预测。");
+            for (var issue : result.path("admission").path("issues")) {
+                pdf.text(issue.path("feature").asText("—") + "   /   " + issue.path("code").asText("—"));
             }
-            for (int start = 0; start < lines.size(); start += 48) {
-                var page = new PDPage();
-                document.addPage(page);
-                try (var stream = new PDPageContentStream(document, page)) {
-                    stream.beginText();
-                    stream.setFont(font, 10);
-                    stream.setLeading(15);
-                    stream.newLineAtOffset(44, 750);
-                    for (int i = start; i < Math.min(start + 48, lines.size()); i++) {
-                        stream.showText(lines.get(i));
-                        stream.newLine();
-                    }
-                    stream.endText();
-                }
-            }
-            document.save(bytes);
-            return bytes.toByteArray();
         }
+        pdf.section("03   复核记录")
+                .text("复核状态 " + (task.reviewStatus() == null ? "—" : task.reviewStatus()))
+                .text("复核时间 " + ReportPdf.timestamp(task.reviewedAt()))
+                .text(task.reviewComment() == null ? "暂无复核意见" : task.reviewComment());
+        var explanation = result.path("explanation");
+        var groups = explanation.path("groups");
+        if (completed && task.dataScope() != null
+                && task.dataScope().equals(result.path("dataScope").asText())
+                && ("CONSTRUCTED_VALIDATION".equals(task.dataScope()) || "CONTROLLED_RESEARCH".equals(task.dataScope()))
+                && groups.isArray() && !groups.isEmpty()) {
+            var values = explanation.path("contributions");
+            if (values.path(0).path(0).isArray()) values = values.path(0);
+            if (validPairs(values, groups.size())) {
+                pdf.section("04   分组贡献（概率单位）")
+                    .text("同次模型归因，正值提高估计，负值降低估计，不代表个体因果效应。");
+                for (int i = 0; i < groups.size(); i++) {
+                    var group = groups.path(i);
+                    String label = group.isTextual() ? group.asText()
+                            : group.path("label").asText(group.path("name").asText("分组 " + (i + 1)));
+                    pdf.text(label + "     AD " + contribution(values, i, 0)
+                            + "     其他痴呆 " + contribution(values, i, 1));
+                }
+            } else {
+                pdf.text("分组与贡献值不匹配，未展示归因。");
+            }
+            if (!doctor) {
+                pdf.text("方法 " + explanation.path("method").asText("—")
+                        + "   /   重构误差 " + explanation.path("reconstructionMaxError").asText("—"));
+                pdf.text("参照标识 " + result.path("binding").path("referenceSha256").asText("未提供"));
+            }
+        }
+        pdf.section("模型与运行记录")
+                .text(model.path("family").asText("—") + "   /   " + model.path("specification").asText("—")
+                        + "   /   " + model.path("predictionPolicy").asText("—"))
+                .text("模型 SHA-256   " + model.path("artifactSha256").asText("—"))
+                .text("运行标识 " + (task.runId() == null ? "—" : task.runId()));
+        return pdf.render();
+    }
+
+    private static boolean validPairs(JsonNode rows, int size) {
+        if (!rows.isArray() || rows.size() != size) return false;
+        for (JsonNode row : rows) {
+            if (!row.isArray() || row.size() != 2) return false;
+            for (JsonNode value : row) {
+                if (!value.isNumber() || !Double.isFinite(value.asDouble())) return false;
+            }
+        }
+        return true;
     }
 }

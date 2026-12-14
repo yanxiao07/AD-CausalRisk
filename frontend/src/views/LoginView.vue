@@ -37,7 +37,7 @@
         </span>
       </div>
       <div class="top-tools">
-        <RouterLink class="evidence-entry" :to="{ name: 'EvidenceReplay' }">体验案例 <span aria-hidden="true">↗</span></RouterLink>
+        <RouterLink class="evidence-entry" :to="{ name: 'EvidenceReplay' }">体验案例<span class="case-invite"> · 做过 MRI 就能预测吗？</span><span aria-hidden="true">↗</span></RouterLink>
         <button class="help" type="button" id="help-link" aria-label="需要帮助" title="需要帮助" @click="openHelp">
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <circle cx="8" cy="8" r="6.4" stroke="currentColor" stroke-width="1.1" />
@@ -93,7 +93,8 @@
     </span>
   </button>
 
-  <BrainCanvas :is-active="isExpanded" @close="closeScene" @detail="openDetail" />
+  <p v-if="isExpanded && sceneError" role="alert" class="scene-error">三维视图加载失败。请返回登录，或刷新后重试。</p>
+  <BrainCanvas v-if="hasOpenedScene" :is-active="isExpanded" @close="closeScene" @detail="openDetail" />
 
   <div class="global-ekg" aria-hidden="true"><div class="global-ekg-track"></div></div>
 
@@ -189,25 +190,27 @@
 </template>
 
 <style scoped>
+.scene-error { position: fixed; z-index: 80; right: 5vw; top: 25%; max-width: 85vw; background: white; padding: 18px; color: #123846; }
 .evidence-entry {
   display: inline-flex;
   align-items: center;
   gap: .4rem;
   min-height: 38px;
   padding: .35rem .8rem;
-  border: 1px solid #9fc3d6;
+  border: 1px solid #106286;
   border-radius: .55rem;
-  color: #155577;
-  background: #f7fcff;
+  color: #fff;
+  background: #0a5470;
   font-size: .83rem;
   font-weight: 650;
   white-space: nowrap;
   text-decoration: none;
   transition: background-color .18s ease, border-color .18s ease;
 }
-.evidence-entry:hover, .evidence-entry:focus-visible { background: #e2f2fa; }
+.evidence-entry:hover, .evidence-entry:focus-visible { background: #073a53; }
 .evidence-entry span { display: inline-block; transition: transform .2s cubic-bezier(.2,.7,.3,1); }
 .evidence-entry:hover span { transform: translate(2px, -2px); }
+@media (max-width: 790px) { .evidence-entry .case-invite { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   .evidence-entry, .evidence-entry span { transition: none; }
   .evidence-entry:hover span { transform: none; }
@@ -215,10 +218,9 @@
 </style>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Connection, Files, Histogram, Lock, Medal } from '@element-plus/icons-vue'
 
-import BrainCanvas from '@/components/BrainCanvas.vue'
 import LoginCard from '@/components/LoginCard.vue'
 import { exploreDetails } from '@/data/exploreDetails'
 import { roleMeta } from '@/data/roleMeta'
@@ -245,6 +247,14 @@ const isExpanded = ref(false)
 const currentRole = ref('doctor')
 
 const hasOpenedScene = ref(false)
+const sceneError = ref(false)
+const BrainCanvas = defineAsyncComponent({
+  loader: () => import('@/components/BrainCanvas.vue'),
+  onError(_error, _retry, fail) {
+    sceneError.value = true
+    fail()
+  }
+})
 const detailMounted = ref(false)
 const detailOpen = ref(false)
 const detailBackButton = ref(null)
@@ -291,6 +301,7 @@ function closeScene() {
   if (!isExpanded.value) return
   closeDetail(true)
   isExpanded.value = false
+  delete window.__ADBrainRequested
   setBodyClass('scene-open', false)
 }
 

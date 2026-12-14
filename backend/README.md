@@ -202,3 +202,9 @@ java -cp "target/test-classes;target/classes;$cardDeps" com.adcausalrisk.backend
 ```
 
 另一个终端在 `frontend` 设置 `ADCR_VITE_BACKEND=http://127.0.0.1:18086`，运行 `npm.cmd run dev -- --host 127.0.0.1 --port 5198 --strictPort`。用第三个终端设置 `E2E_CLOCK_FILE` 为上述同一个文件的绝对路径，在 `frontend` 运行 `node scripts/e2e-patient-card-review.mjs`。需要自定义 Edge 或 Chromium 路径时设置 `E2E_CHROME`。脚本只接受回环地址，使用演练患者账号和人工文本。
+
+## 报告 PDF
+
+历史评估下载保留原有 doctor / research 用途区分和合成演示标识。单次研究任务的 PDF 按账号角色展示医生复核或研究核查内容。两个入口均从已获授权的持久化结果生成 A4 文件，逐页重复用途、编号与页码，按字体宽度换行。非完成的研究任务不展示预测与分组归因。未改动 HTML 与 JSON 归档接口。患者摘要和队列验证摘要由浏览器排版。
+
+JDK 21 下运行 `./mvnw -B -ntp verify`，Windows 使用 `.\mvnw.cmd -B -ntp verify`。报告回归包括中文文本提取、长记录分页、阻断不出分及原有访问控制检查。

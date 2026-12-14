@@ -147,7 +147,10 @@ try {
   const context = await browser.createBrowserContext({ downloadBehavior: { policy: 'allow', downloadPath: output } })
   const page = await openAccount(context, 'researcher')
   await page.goto(base + '/reports/7')
-  const ordinary = () => clickText(page, 'button', '下载文本版 PDF')
+  const ordinary = async () => {
+    await clickText(page, 'button', '下载报告')
+    await clickText(page, '[role="menuitem"]', 'PDF')
+  }
   await saveAndCheck(page, ordinary, '人工报告.pdf', pdf)
   await rejectAndCheck(page, ordinary, '/api/reports/7/download', 403, '当前账号无权导出该报告')
   await rejectAndCheck(page, ordinary, '/api/reports/7/download', 401, '登录已过期，请重新登录后再导出')
@@ -163,8 +166,8 @@ try {
   const report = async () => {
     await page.mouse.move(0, 0)
     const menu = await page.waitForFunction(() => [...document.querySelectorAll('button')]
-      .find(node => !node.disabled && node.textContent.trim() === '导出报告'))
-    await menu.asElement().hover()
+      .find(node => !node.disabled && node.textContent.trim() === '下载报告'))
+    await menu.asElement().click()
     await clickText(page, '[role="menuitem"]', 'JSON')
   }
   await saveAndCheck(page, report, 'research-task-9.json', research)

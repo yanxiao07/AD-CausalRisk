@@ -10,40 +10,73 @@
     </header>
 
     <main>
-      <section class="replay-hero" aria-labelledby="replay-title">
+      <section id="examples" class="replay-hero" :class="{ 'is-held': !computedCase }" aria-labelledby="replay-title">
         <div class="hero-copy">
-          <h1 id="replay-title">个案证据回放</h1>
-          <p>对照两份人工样例，查看同一预测日的资料可用性与计算结果。</p>
-        </div>
-        <div class="hero-brain">
-          <img src="../assets/replay-original-brain.webp" width="800" height="645" alt="项目原有的三维水晶脑模型">
-          <BrainCanvas :is-active="true" :paused="brainPaused" preview />
-          <div class="brain-actions">
-            <button class="brain-pause" type="button" @click="brainPaused = !brainPaused">{{ brainPaused ? '继续旋转' : '暂停旋转' }}</button>
-            <RouterLink v-if="!user.isLoggedIn" :to="{ name: 'Login', query: { scene: '1' } }">探索 3D 脑模型 <ArrowRight /></RouterLink>
+          <span class="replay-kicker">个案证据回放　/　人工样例</span>
+          <h1 id="replay-title">做过 MRI，<br>就能用来预测吗？</h1>
+          <p>检查在 {{ imaging.measuredDate }} 完成。回到预测当天，试着切换影像报告的首次可用记录。</p>
+          <div class="hero-toggle" role="group" aria-label="影像首次可用记录">
+            <button v-for="(option,i) in choices" :key="option.key" type="button"
+              :aria-pressed="activeCase === option.key" @click="switchEvidence(option.key)">
+              <small>{{ i === 0 ? 'A' : 'B' }}</small>{{ i === 0 ? '提前一天可用' : '可用时间未知' }}
+            </button>
           </div>
         </div>
+        <div class="hero-brain">
+          <img src="../assets/replay-original-brain.webp" width="800" height="645" alt="三维脑模型示意，不代表个案影像">
+          <BrainCanvas v-if="showBrain" :is-active="true" :paused="brainPaused" preview />
+          <svg class="evidence-dial" viewBox="0 0 320 320" aria-hidden="true">
+            <circle cx="160" cy="160" r="150" stroke-dasharray="1 5.283" />
+            <circle cx="160" cy="160" r="132" stroke-opacity=".3" />
+            <circle v-for="(n,i) in nodes" :key="n.feature" cx="160" cy="160" r="142" pathLength="100"
+              stroke-dasharray="8.8 91.2" :transform="'rotate(' + (i*36-90) + ' 160 160)'"
+              :class="n.status === 'AVAILABLE_BEFORE_INDEX' ? 'dial-ok' : 'dial-missing'" />
+          </svg>
+          <div class="brain-actions">
+            <span class="brain-caption">示意模型</span>
+            <button v-if="showBrain" class="brain-pause" type="button" @click="brainPaused = !brainPaused">{{ brainPaused ? '继续旋转' : '暂停旋转' }}</button>
+            <RouterLink v-if="!user.isLoggedIn" :to="{ name: 'Login', query: { scene: '1' } }">探索 3D <ArrowRight /></RouterLink>
+          </div>
+        </div>
+        <div class="hero-verdict" aria-live="polite">
+          <span>截至 {{ receipt.indexDate }}</span>
+          <strong>{{ availableCount }}<small> / {{ nodes.length }} 项资料可用</small></strong>
+          <div class="verdict-rule"></div>
+          <b>{{ computedCase ? '已生成预测' : '已阻断预测' }}</b>
+          <p>{{ computedCase ? '两侧海马体积均有可用记录。' : '双侧海马资料缺少首次可用时间，不能确认当时已知。' }}</p>
+          <RouterLink :to="{ name: 'EvidenceReplay', query: route.query, hash: '#case' }">
+            {{ computedCase ? '试试移除一条连接' : '查看阻断依据' }} <ArrowRight />
+          </RouterLink>
+        </div>
+        <ol class="hero-track">
+          <li><span>01　影像采集</span><b>{{ imaging.measuredDate }}</b></li>
+          <li><span>02　首次可用</span><b>{{ imaging.availableDate || '时间未知' }}</b></li>
+          <li><span>03　预测日</span><b>{{ receipt.indexDate }}</b></li>
+          <li><span>04　参与计算的连接</span><b>{{ usedCount }} / {{ receipt.edges.length }} 条</b></li>
+        </ol>
       </section>
+      <div class="receipt-check" v-if="canCheck">
+        <button type="button" :disabled="checking" @click="checkReceipts">{{ checking ? '正在核对…' : '与研究服务核对两份样例' }}</button>
+        <span role="status">{{ checkText }}</span>
+      </div>
 
       <section id="case" class="replay-section" aria-labelledby="case-title">
         <div class="section-head">
-          <h2 id="case-title">预测索引日 <time :datetime="receipt.indexDate">{{ receipt.indexDate }}</time></h2>
-          <div class="case-switch" role="group" aria-label="切换人工样例">
-            <button v-for="option in choices" :key="option.key" type="button"
-              :aria-pressed="activeCase === option.key" @click="changeCase(option.key)">{{ option.label }}</button>
-          </div>
+          <h2 id="case-title">预测日 <time :datetime="receipt.indexDate">{{ receipt.indexDate }}</time></h2>
+          <a href="#examples" @click.prevent="returnToExamples">切换样例 ↑</a>
         </div>
         <div class="case-grid">
           <article class="replay-card case-graph">
-            <div class="card-heading"><h3>先验预测路由</h3><span>点选节点查看资料</span></div>
-            <EvidenceRouteMap :nodes="nodes" :edges="receipt.edges" :selected="selectedFeature" :focused-route="focusedRoute" @select="selectFeature" />
-            <div class="replay-legend"><span><i></i>参与计算</span><span><i class="is-dashed"></i>未执行的候选路由</span><span><i class="is-unknown"></i>首次可用时间未知</span></div>
-            <div v-if="diagnosticRoute" class="diagnostic-toolbar">
+            <div class="card-heading"><h3>{{ cut ? '移除连接后的对照图' : '预设预测关系' }}</h3><span>点选节点查看资料</span></div>
+            <EvidenceRouteMap :nodes="nodes" :edges="displayEdges" :selected="selectedFeature" :focused-route="focusedRoute" @select="selectFeature" />
+            <div class="replay-legend"><span><i></i>参与计算</span><span><i class="is-dashed"></i>未执行的连接</span><span><i class="is-unknown"></i>首次可用时间未知</span></div>
+            <div v-if="diagnosticRoute && !cut" class="diagnostic-toolbar">
               <span>{{ featureLabel(diagnosticRoute.source) }} <ArrowRight aria-hidden="true" /> {{ featureLabel(diagnosticRoute.target) }}</span>
               <button type="button" :aria-pressed="focusDiagnostic" @click="toggleDiagnostic">
-                {{ focusDiagnostic ? '显示全部路由' : '聚焦诊断边' }}
+                {{ focusDiagnostic ? '显示全部路由' : '突出显示这条连接' }}
               </button>
             </div>
+            <p v-if="cut" role="status">对照图已移除左海马体积 → MMSE。下列路由清单和原始回执保持不变。</p>
             <details class="route-details">
               <summary>查看所选资料关联的 {{ relatedRoutes.length }} 条路由</summary>
               <ul v-if="relatedRoutes.length">
@@ -82,8 +115,20 @@
             </details>
           </article>
         </div>
+        <div v-if="diagnosticRoute" class="route-lab">
+          <div>
+            <h3>如果移除「{{ featureLabel(diagnosticRoute.source) }} → {{ featureLabel(diagnosticRoute.target) }}」呢？</h3>
+            <p>同一人工样例，按已保存的删边差值还原。只改变模型连接，不代表对人的干预。</p>
+          </div>
+          <button type="button" :aria-pressed="cut" @click="toggleCut">{{ cut ? '恢复连接' : '移除这条连接' }}</button>
+          <div class="lab-reading" aria-live="polite">
+            <span>24 个月 AD 估计 · {{ cut ? '删边后' : '完整模型' }}</span>
+            <strong>{{ probability(receipt.cif[0] - (cut ? edgeDelta : 0)) }}</strong>
+            <span>移除后比完整模型{{ edgeDelta > 0 ? '低' : '高' }} {{ (Math.abs(edgeDelta) * 100).toFixed(3) }} 个百分点</span>
+          </div>
+        </div>
         <article class="replay-card case-result" :class="{ 'is-blocked': !computedCase }" aria-live="polite">
-          <div class="card-heading"><h3>评估回执</h3><span class="result-state">{{ computedCase ? '已完成' : '已阻断' }}</span></div>
+          <div class="card-heading"><h3>{{ cut ? '原始评估回执' : '评估回执' }}</h3><span class="result-state">{{ computedCase ? '已完成' : '已阻断' }}</span></div>
           <template v-if="computedCase">
             <div class="result-measure">
               <span class="result-caption">人工样例预测 · 24 个月 AD 累计发生概率</span>
@@ -101,7 +146,7 @@
               </div>
               <small>单位为百分点。差值取完整模型减去删边模型，两条使用同一尺度。</small>
             </div>
-            <p v-else class="result-note">可在路由图下聚焦诊断边，查看该边对本次计算的影响。</p>
+            <p v-else class="result-note">可在路由图下突出显示这条连接，查看该边对本次计算的影响。</p>
           </template>
           <template v-else>
             <div class="result-measure"><strong class="result-unavailable">未生成预测</strong></div>
@@ -145,13 +190,14 @@
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onUnmounted, ref, watch } from 'vue'
 import { ArrowRight, Calendar, DataAnalysis, Lock, UserFilled } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import EvidenceRouteMap from '@/components/assessment/EvidenceRouteMap.vue'
 import cases from '@/data/constructedTimepointReplay.json'
 import { researchFeatureLabel } from '@/utils/researchResults.js'
 import '@/styles/evidence-replay.css'
+import { getTimepointGraphExample } from '@/api/research.js'
 import { useUserStore } from '@/stores/user.js'
 
 const BrainCanvas = defineAsyncComponent(() => import('@/components/BrainCanvas.vue'))
@@ -164,12 +210,62 @@ const user = useUserStore()
 const route = useRoute()
 const router = useRouter()
 const brainPaused = ref(false)
+const staticPreview = window.matchMedia('(prefers-reduced-motion: reduce), (max-width: 700px)')
+const showBrain = ref(!staticPreview.matches)
+function updatePreview() { showBrain.value = !staticPreview.matches }
+staticPreview.addEventListener('change', updatePreview)
+onUnmounted(() => staticPreview.removeEventListener('change', updatePreview))
+const cut = ref(false)
+const checking = ref(false)
+const checkText = ref('页面展示离线回执，可按需检查当前服务返回的内容。')
+const canCheck = computed(() => user.isLoggedIn && !user.hasRole('PATIENT') && user.hasRole(['ADMIN', 'RESEARCHER']))
+// JSON objects have no key order. Keep array order, primitive types and nulls significant.
+function sameReceipt(a, b) {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameReceipt(a[key], b[key]))
+}
+async function checkReceipts() {
+  if (!canCheck.value || checking.value) return
+  checking.value = true
+  checkText.value = '核对中，图中仍显示离线样例。'
+  try {
+    const matches = await Promise.all(choices.map(async ({ key }) =>
+      sameReceipt(cases[key], await getTimepointGraphExample(key))
+    ))
+    checkText.value = matches.every(Boolean) ? '两份样例均与本次服务回执逐字段一致。'
+      : '回执有差异，请检查版本。页面仍使用离线样例。'
+  } catch {
+    checkText.value = '服务不可用或无权读取，未核实。当前仍为离线样例。'
+  } finally {
+    checking.value = false
+  }
+}
 
 const activeCase = computed(() => choices.find(option => option.key === route.query.case)?.key ?? choices[0].key)
 const selectedFeature = ref('mri_left_hippocampus_volume')
 const focusDiagnostic = ref(false)
 const receipt = computed(() => cases[activeCase.value])
 const nodes = computed(() => receipt.value.nodes.map(node => ({ ...node, label: featureLabel(node.feature) })))
+const imaging = computed(() => nodes.value.find(n => n.feature === 'mri_left_hippocampus_volume'))
+const availableCount = computed(() => nodes.value.filter(n => n.status === 'AVAILABLE_BEFORE_INDEX').length)
+const usedCount = computed(() => receipt.value.edges.filter(e => e.status === 'USED').length)
+const edgeDelta = computed(() => receipt.value.explanation?.adAndOtherCifDeltaWithoutRoute?.[0])
+function returnToExamples() {
+  document.querySelector('.hero-toggle [aria-pressed=true]')?.focus({ preventScroll: true })
+  document.getElementById('examples')?.scrollIntoView()
+}
+
+function switchEvidence(key) {
+  selectFeature(imaging.value.feature)
+  changeCase(key)
+}
+function toggleCut() {
+  cut.value = !cut.value
+  focusDiagnostic.value = !cut.value
+  selectedFeature.value = diagnosticRoute.value.source
+}
 const selectedNode = computed(() => nodes.value.find(node => node.feature === selectedFeature.value) || nodes.value[0])
 const relatedRoutes = computed(() => receipt.value.edges.filter(
   edge => edge.source === selectedNode.value.feature || edge.target === selectedNode.value.feature
@@ -184,7 +280,10 @@ const diagnosticRoute = computed(() => {
     edge.status === 'USED' && edge.source === source && edge.target === target
   ) || null
 })
-const focusedRoute = computed(() => focusDiagnostic.value ? diagnosticRoute.value : null)
+const displayEdges = computed(() => cut.value && diagnosticRoute.value
+  ? receipt.value.edges.filter(edge => edge !== diagnosticRoute.value)
+  : receipt.value.edges)
+const focusedRoute = computed(() => focusDiagnostic.value && !cut.value ? diagnosticRoute.value : null)
 const routeDiagnostic = computed(() => {
   const route = diagnosticRoute.value
   if (!route || ![route.source, route.target].includes(selectedNode.value.feature)) return []
@@ -217,12 +316,14 @@ function label(key) {
 }
 
 function selectFeature(feature) {
+  cut.value = false
   focusDiagnostic.value = false
   selectedFeature.value = feature
 }
 
 function toggleDiagnostic() {
   if (!diagnosticRoute.value) return
+  cut.value = false
   focusDiagnostic.value = !focusDiagnostic.value
   if (focusDiagnostic.value) selectedFeature.value = diagnosticRoute.value.source
 }
@@ -233,6 +334,7 @@ function changeCase(key) {
 }
 
 watch(activeCase, key => {
+  cut.value = false
   focusDiagnostic.value = false
   if (key === 'unknown-availability' && !receipt.value.issues.some(issue => issue.feature === selectedFeature.value)) {
     selectedFeature.value = receipt.value.issues[0].feature
